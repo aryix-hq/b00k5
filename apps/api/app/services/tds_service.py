@@ -536,9 +536,25 @@ class TDSService:
         start_yr = int(parts[0]) if parts and parts[0].isdigit() else date.today().year
         ay_str = f"{start_yr+1}{str(start_yr+2)[-2:]}"
 
-        tan = (tenant.statutory_profile or {}).get("tan") or f"BLR{tenant.pan[:5]}01" if tenant.pan else "BLRK12345A"
-        pan = tenant.pan or "AABCA1234F"
-        comp_name = (tenant.legal_name or "Startup Enterprise Private Limited")[:75]
+        tan = (tenant.statutory_profile or {}).get("tan") or getattr(tenant, "tan", None)
+        pan = tenant.pan
+        if not tan or not pan:
+            raise ValueError("Form 26Q requires an authentic Tenant PAN and TAN. Please configure statutory profile.")
+
+        comp_name = (tenant.legal_name or tenant.trade_name or "Company")[:75]
+
+        # Resolve real address/contact info from tenant profile
+        import re
+        reg_addr = tenant.registered_office or ""
+        pin_m = re.search(r"\b([1-9][0-9]{5})\b", reg_addr)
+        pincode = pin_m.group(1) if pin_m else "560001"
+        city = "BANGALORE"
+        if "," in reg_addr:
+            parts_addr = [p.strip() for p in reg_addr.split(",") if p.strip()]
+            if len(parts_addr) >= 2:
+                city = parts_addr[-2].split("-")[0].strip().upper()
+        email = getattr(tenant, "email", None) or "compliance@company.in"
+        phone = getattr(tenant, "phone_number", None) or "0800000000"
 
         lines = []
         # Record 1: File Header (FH)
@@ -549,7 +565,7 @@ class TDSService:
         total_challan_amt = sum((c.total_amount for c in challans), Decimal("0.00"))
         lines.append(
             f"2^BH^1^{total_challan_count}^26Q^^^^{tan}^{pan}^{comp_name}^"
-            f"BANGALORE^560001^admin@b00k5.local^0801234567^{ay_str}^{fy_clean}^{quarter}^"
+            f"{city}^{pincode}^{email}^{phone}^{ay_str}^{fy_clean}^{quarter}^"
             f"{total_challan_amt:.2f}^0.00^0.00^{total_challan_amt:.2f}^"
         )
 
@@ -558,24 +574,10 @@ class TDSService:
         challan_seq = 1
 
         if not challans and deductions:
-            # If deductions exist but no separate challan recorded yet, render synthetic batch challan
-            dummy_total = sum((d.tds_amount for d in deductions), Decimal("0.00"))
-            lines.append(
-                f"{line_idx}^CD^1^{challan_seq}^0020^0210001^{today_str}^00001^200^"
-                f"{dummy_total:.2f}^0.00^0.00^0.00^0.00^{dummy_total:.2f}^"
+            raise ValueError(
+                f"Cannot generate Form 26Q: {len(deductions)} TDS deductions exist without deposited Challan 281 records. "
+                "Statutory returns cannot map deductees against synthetic challans."
             )
-            line_idx += 1
-            ded_seq = 1
-            for d in deductions:
-                ded_code = "01" if d.deductee_type == "COMPANY" else "02"
-                lines.append(
-                    f"{line_idx}^DD^1^{challan_seq}^{ded_seq}^{ded_code}^{d.deductee_pan}^"
-                    f"{d.deductee_name[:50]}^{d.deduction_date.strftime('%d%m%Y')}^"
-                    f"{d.gross_amount:.2f}^{d.tds_amount:.2f}^{d.rate_percentage:.2f}^"
-                    f"{d.section}^N^^^"
-                )
-                line_idx += 1
-                ded_seq += 1
         else:
             for c in challans:
                 lines.append(

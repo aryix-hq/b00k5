@@ -10,7 +10,7 @@ from typing import Optional, Tuple, Dict, Any, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, func
 
 from app.models.tenant import Tenant
 from app.models.invoice import Invoice
@@ -18,6 +18,7 @@ from app.models.expense import Expense
 from app.models.bank import BankStatement
 from app.models.vault import DocumentVault
 from app.models.payroll import PayrollRun, Payslip, Contractor, ContractorPayment, Employee
+from app.models.ledger import ChartOfAccounts, JournalEntry, JournalLine
 from app.core.config import settings
 from app.core.s3 import storage_manager
 from app.core.fiscal_year import format_indian_date, format_indian_datetime, IST
@@ -572,9 +573,37 @@ class AuditorDossierService:
             brs_csv_io = io.StringIO()
             brs_writer = csv.writer(brs_csv_io)
             brs_writer.writerow(["Bank_Name", "Account_Number", "Statement_Balance_INR", "Ledger_Book_Balance_INR", "Unreconciled_Difference_INR", "Status"])
+
+            # Query General Ledger Bank Account (Account 1010) balance as of end of period
+            bank_coa_stmt = select(ChartOfAccounts).where(
+                ChartOfAccounts.tenant_id == tenant.id,
+                ChartOfAccounts.code == "1010"
+            )
+            bank_coa = (await db.execute(bank_coa_stmt)).scalars().first()
+            gl_bank_balance = Decimal("0.00")
+            if bank_coa:
+                gl_stmt = select(
+                    func.coalesce(func.sum(JournalLine.debit_amount - JournalLine.credit_amount), Decimal("0.00"))
+                ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
+                    JournalLine.tenant_id == tenant.id,
+                    JournalLine.account_id == bank_coa.id,
+                    JournalEntry.entry_date <= fy_end,
+                    JournalEntry.status == "posted"
+                )
+                raw_bal = (await db.execute(gl_stmt)).scalar()
+                try:
+                    gl_bank_balance = Decimal(str(raw_bal)) if raw_bal is not None else Decimal("0.00")
+                except Exception:
+                    gl_bank_balance = Decimal("0.00")
+
             for s in statements:
                 stmt_bal = Decimal(str(s.closing_balance or 0))
-                brs_writer.writerow([s.bank_name, s.account_number, f"{stmt_bal:.2f}", f"{stmt_bal:.2f}", "0.00", "RECONCILED & BALANCED"])
+                diff = stmt_bal - gl_bank_balance
+                if diff == Decimal("0.00"):
+                    status = "RECONCILED & BALANCED"
+                else:
+                    status = f"VARIANCE DETECTED (INR {diff:.2f})"
+                brs_writer.writerow([s.bank_name, s.account_number, f"{stmt_bal:.2f}", f"{gl_bank_balance:.2f}", f"{diff:.2f}", status])
             brs_csv_data = brs_csv_io.getvalue().encode("utf-8-sig")
             arc_brs = f"04_BANKING_CASH_AND_TREASURY_RECONCILIATION/BRS_Summary_FY{fy_label}.csv"
             zf.writestr(arc_brs, brs_csv_data)
@@ -747,10 +776,22 @@ class AuditorDossierService:
 
                 # Creditors ageing
                 days_exp = (as_of - e.expense_date).days if e.expense_date else 0
-                age_cat = "< 45 Days (MSME Compliant)" if days_exp <= 45 else "> 45 Days (Sec 43B(h) Review)"
+                is_msme = bool(e.notes and "msme" in e.notes.lower())
+                vendor_type = "Verified MSME" if is_msme else "Standard Vendor"
+                if is_msme:
+                    age_cat = "< 45 Days (MSME Compliant)" if days_exp <= 45 else "> 45 Days (Sec 43B(h) Review)"
+                else:
+                    if days_exp <= 30:
+                        age_cat = "< 30 Days (Standard Terms)"
+                    elif days_exp <= 60:
+                        age_cat = "31-60 Days (Standard Terms)"
+                    elif days_exp <= 90:
+                        age_cat = "61-90 Days (Standard Terms)"
+                    else:
+                        age_cat = "> 90 Days (Overdue Non-MSME)"
                 creditors_writer.writerow([
                     e.merchant_name, v_no, format_indian_date(e.expense_date),
-                    f"{Decimal(str(e.total_amount or 0)):.2f}", "Verified MSME" if "msme" in (e.notes or "").lower() else "Standard Vendor",
+                    f"{Decimal(str(e.total_amount or 0)):.2f}", vendor_type,
                     age_cat
                 ])
 
@@ -1029,7 +1070,7 @@ class AuditorDossierService:
                 f"GSTIN             : {tenant.gstin or 'Not Registered'}",
                 f"Registered Office : {tenant.registered_office or 'N/A'}",
                 f"Statutory Audit FY: {fy_label} (Assessment Year {ay_label})",
-                f"Auditor Firm      : {prof.get('auditor_firm_name') or prof.get('auditor_name') or 'Statutory Auditor'}",
+                f"Auditor Firm      : {prof.get('auditor_firm_name') or prof.get('auditor_name') or 'PENDING AUDITOR APPOINTMENT'}",
                 f"Auditor PAN / FRN : PAN {prof.get('auditor_pan', 'N/A')} | M.No: {prof.get('membership_no', 'N/A')}",
                 f"Export Timestamp  : {format_indian_datetime(datetime.now(timezone.utc))}",
                 "--------------------------------------------------------------------------------",
@@ -1037,17 +1078,17 @@ class AuditorDossierService:
                 "1. SECTION 10A - DECLARATION OF COMMENCEMENT OF BUSINESS",
                 "   Form Required   : Form INC-20A (Filed within 180 days of incorporation)",
                 f"   Filing Status   : {'COMPLIANT & VERIFIED' if prof.get('inc20a_verified') or prof.get('borrowing_powers_active') else 'PENDING'}",
-                f"   Reference / SRN : {prof.get('srn', 'SRN10000001')}",
+                f"   Reference / SRN : {prof.get('srn') or 'NOT YET FILED / PENDING'}",
                 "",
                 "2. SECTION 12 - SITUATION / REGISTERED OFFICE OF COMPANY",
                 "   Form Required   : Form INC-22 (Notice of Situation of Registered Office)",
                 f"   Filing Status   : {'COMPLIANT & VERIFIED' if prof.get('registered_office') or tenant.registered_office else 'PENDING'}",
-                f"   Address Record  : {tenant.registered_office}",
+                f"   Address Record  : {tenant.registered_office or 'NOT CONFIGURED'}",
                 "",
                 "3. SECTION 139 - APPOINTMENT OF STATUTORY AUDITOR",
                 "   Form Required   : Form ADT-1 (Appointment of Statutory Auditor)",
                 f"   Filing Status   : {'COMPLIANT & VERIFIED' if prof.get('auditor_name') or prof.get('auditor_frn') else 'PENDING'}",
-                f"   Auditor Firm    : {prof.get('auditor_firm_name') or prof.get('auditor_name') or 'Statutory Auditor'}",
+                f"   Auditor Firm    : {prof.get('auditor_firm_name') or prof.get('auditor_name') or 'PENDING AUDITOR APPOINTMENT'}",
                 f"   Tenure Mandate  : {prof.get('tenure_clause', '5 Financial Years (Block under Section 139)')}",
                 "",
                 "4. SECTION 134 - DIRECTORS' / BOARD REPORT",
@@ -1057,20 +1098,20 @@ class AuditorDossierService:
                 "5. SECTION 137 - ANNUAL FINANCIAL STATEMENTS FILING",
                 "   Form Required   : Form AOC-4 (Filing of Balance Sheet & Profit and Loss)",
                 f"   Filing Status   : {'COMPLIANT & FILED' if prof.get('aoc4_verified') or prof.get('aoc4_srn') else 'PENDING'}",
-                f"   Reference / SRN : {prof.get('aoc4_srn', 'SRN10000002')}",
+                f"   Reference / SRN : {prof.get('aoc4_srn') or 'NOT YET FILED / PENDING'}",
                 "",
                 "6. SECTION 92 - ANNUAL RETURN FOR SMALL COMPANY / OPC",
                 "   Form Required   : Form MGT-7A (Abridged Annual Return)",
                 f"   Filing Status   : {'COMPLIANT & FILED' if prof.get('mgt7_verified') or prof.get('mgt7_srn') else 'PENDING'}",
-                f"   Reference / SRN : {prof.get('mgt7_srn', 'SRN10000003')}",
+                f"   Reference / SRN : {prof.get('mgt7_srn') or 'NOT YET FILED / PENDING'}",
                 "",
                 "7. SECTION 143 - STANDALONE STATUTORY AUDITOR REPORT",
                 "   Document        : Extract of Independent Auditor's Report (Standalone)",
-                f"   Audit Opinion   : {prof.get('audit_opinion', 'Unqualified (Clean True & Fair View Opinion)')}",
+                f"   Audit Opinion   : {prof.get('audit_opinion') or 'PENDING AUDITOR APPOINTMENT / REVIEW'}",
                 "",
                 "8. SECTION 139(1) OF INCOME TAX ACT, 1961 - CORPORATE TAX RETURN",
                 "   Form Required   : Form ITR-6 (Income Tax Return for Companies)",
-                f"   Filing Status   : {'FILED & VERIFIED' if prof.get('itr_verified') or prof.get('itr_ack') else 'COMPLIANT'}",
+                f"   Filing Status   : {'FILED & VERIFIED' if prof.get('itr_verified') or prof.get('itr_ack') else 'NOT RECORDED / PENDING FILING'}",
                 f"   PAN Quoted      : {tenant.pan or 'N/A'}",
                 "",
                 "9. SECTION 128 / RULE 3 OF COMPANIES (ACCOUNTS) RULES, 2014 - AUDIT TRAIL",

@@ -227,14 +227,14 @@ export default function SetupWizard() {
           admin_first_name: firstName,
           admin_last_name: lastName,
           admin_din: adminDin || undefined,
-          legal_name: legalName || 'Acme Labs Private Limited',
-          cin: cin || 'U72900KA2026PTC123456',
-          pan: pan || 'AABCA1234F',
+          legal_name: legalName || undefined,
+          cin: cin || undefined,
+          pan: pan || undefined,
           gstin: gstin || undefined,
           tan: tan || undefined,
           state_code: stateCode || '29',
-          registered_office: registeredOffice || 'Indiranagar, Bengaluru, Karnataka - 560038',
-          incorporation_date: incorporationDate || '2026-01-15',
+          registered_office: registeredOffice || undefined,
+          incorporation_date: incorporationDate || undefined,
         }),
       });
 
@@ -808,7 +808,7 @@ export default function SetupWizard() {
                 <div className="grid grid-cols-2 gap-y-3 gap-x-6 text-xs">
                   <div>
                     <span className="text-slate-400 block mb-0.5">Legal Entity Name</span>
-                    <span className="text-slate-100 font-semibold">{legalName || 'Acme Labs Private Limited'}</span>
+                    <span className="text-slate-100 font-semibold">{legalName || 'Pending Master Data'}</span>
                   </div>
 
                   <div>

@@ -122,7 +122,7 @@ export function GoogleDriveSyncView() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `b00k5_Statutory_Archive_${(dashboard?.legal_name || 'Acme_Labs').replace(/\s+/g, '_')}.zip`;
+      a.download = `b00k5_Statutory_Archive_${(dashboard?.legal_name || 'Company').replace(/\s+/g, '_')}.zip`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);

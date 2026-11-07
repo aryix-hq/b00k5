@@ -599,12 +599,19 @@ class PDFService:
         tot_tax_payable = float(form_16_data.get("total_tax_payable") or 0.0)
         tot_tax_deducted = float(form_16_data.get("total_tax_deducted") or 0.0)
 
-        quarters = form_16_data.get("quarterly_tds_summary") or [
-            {"quarter": "Q1 (Apr - Jun)", "receipt_no": "TDS-Q1-09821", "amount_deducted": tot_tax_deducted * 0.25, "amount_deposited": tot_tax_deducted * 0.25},
-            {"quarter": "Q2 (Jul - Sep)", "receipt_no": "TDS-Q2-11492", "amount_deducted": tot_tax_deducted * 0.25, "amount_deposited": tot_tax_deducted * 0.25},
-            {"quarter": "Q3 (Oct - Dec)", "receipt_no": "TDS-Q3-32819", "amount_deducted": tot_tax_deducted * 0.25, "amount_deposited": tot_tax_deducted * 0.25},
-            {"quarter": "Q4 (Jan - Mar)", "receipt_no": "TDS-Q4-44018", "amount_deducted": tot_tax_deducted * 0.25, "amount_deposited": tot_tax_deducted * 0.25},
-        ]
+        quarters = form_16_data.get("quarterly_tds_summary")
+        if not quarters:
+            if tot_tax_deducted > 0:
+                quarters = [
+                    {"quarter": "Full Year (Consolidated)", "receipt_no": "PENDING TRACES SYNC", "amount_deducted": tot_tax_deducted, "amount_deposited": tot_tax_deducted}
+                ]
+            else:
+                quarters = [
+                    {"quarter": "Q1 (Apr - Jun)", "receipt_no": "NIL RETURN", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                    {"quarter": "Q2 (Jul - Sep)", "receipt_no": "NIL RETURN", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                    {"quarter": "Q3 (Oct - Dec)", "receipt_no": "NIL RETURN", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                    {"quarter": "Q4 (Jan - Mar)", "receipt_no": "NIL RETURN", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                ]
 
         if not has_reportlab:
             from app.services.document_assembly import DocumentAssemblyService
@@ -764,7 +771,7 @@ class PDFService:
             c.setFont(font_normal, 8)
             c.setFillColor(c_text)
             c.drawString(margin_l + 20, row_y + 6, str(q.get("quarter", f"Q{i+1}")))
-            c.drawString(margin_l + 140, row_y + 6, str(q.get("receipt_no", "CHAL-281-OK")))
+            c.drawString(margin_l + 140, row_y + 6, str(q.get("receipt_no") or "PENDING TRACES SYNC"))
             c.drawRightString(margin_l + 350, row_y + 6, format_inr(float(q.get("amount_deducted", 0.0))))
             c.drawRightString(margin_r - 20, row_y + 6, format_inr(float(q.get("amount_deposited", 0.0))))
 
@@ -986,10 +993,10 @@ class PDFService:
         c.line(mid_x, box_top, mid_x, box_top - box_h)
 
         # Deductor Info
-        deductor_name = str(data.get("deductor_name") or "Aryix Tech Private Limited")
-        deductor_addr = str(data.get("deductor_address") or "Bangalore, Karnataka, India")
-        deductor_pan = str(data.get("deductor_pan") or "AABCA1234F")
-        deductor_tan = str(data.get("deductor_tan") or "BLRA12345D")
+        deductor_name = str(data.get("deductor_name") or "Company").strip()
+        deductor_addr = str(data.get("deductor_address") or "N/A").strip()
+        deductor_pan = str(data.get("deductor_pan") or "N/A").strip()
+        deductor_tan = str(data.get("deductor_tan") or "N/A").strip()
 
         cur_y = box_top - 18
         c.setFont(font_bold, 9)

@@ -556,10 +556,10 @@ export function ScheduleIIIViewer({ selectedFY }: { selectedFY: string }) {
                     <CheckCircle2 className="w-3 h-3" /> MCA Statutory Anchor Synchronized
                   </span>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
-                    Form AOC-4 SRN: {statutory_provenance.current_aoc4_srn || statutory_provenance.prior_aoc4_srn || '7616438575'}
+                    Form AOC-4 SRN: {statutory_provenance.current_aoc4_srn || statutory_provenance.prior_aoc4_srn || 'Unfiled / Pending'}
                   </span>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700">
-                    Form MGT-7A SRN: {statutory_provenance.current_mgt7_srn || statutory_provenance.prior_mgt7_srn || 'AC6319079'}
+                    Form MGT-7A SRN: {statutory_provenance.current_mgt7_srn || statutory_provenance.prior_mgt7_srn || 'Unfiled / Pending'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-200 font-medium">
@@ -1069,7 +1069,7 @@ export function ScheduleIIIViewer({ selectedFY }: { selectedFY: string }) {
           </div>
           <div className="flex items-center gap-2 self-start sm:self-center">
             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700">
-              MGT-7A SRN: {mgt7_shareholding_disclosure?.srn || 'AC6319079'}
+              MGT-7A SRN: {mgt7_shareholding_disclosure?.srn || 'Unfiled / Pending'}
             </span>
             <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
               Active Annual Return
@@ -1098,7 +1098,7 @@ export function ScheduleIIIViewer({ selectedFY }: { selectedFY: string }) {
           <div className="p-3 bg-slate-950/60 rounded-lg border border-slate-800">
             <span className="text-[11px] text-slate-400 font-medium">Net Worth (MGT-7A)</span>
             <p className={`text-base font-bold font-mono mt-1 ${(mgt7_shareholding_disclosure?.net_worth_inr ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              ₹{new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2 }).format(mgt7_shareholding_disclosure?.net_worth_inr ?? -63851)}
+              ₹{new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2 }).format(mgt7_shareholding_disclosure?.net_worth_inr ?? 0)}
             </p>
             <p className="text-[10px] text-slate-400 mt-0.5">Paid-up Capital + Reserves</p>
           </div>

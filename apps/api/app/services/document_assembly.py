@@ -20,21 +20,20 @@ class DocumentAssemblyService:
         """
         Assembles SS-1 compliant Board Meeting Minutes binding Company Master Profile, CIN, Reg Office, and Directors.
         """
-        company_name = data.get("company_name") or data.get("legal_name") or "ACME TECHNOLOGIES PRIVATE LIMITED"
-        cin = data.get("cin") or "U72200KA2024PTC189000"
-        reg_office = data.get("registered_office") or "Indiranagar, Bengaluru - 560038, Karnataka"
-        meeting_no = data.get("meeting_number", "BM/2025-26/04")
-        meeting_date = data.get("meeting_date", "2026-02-15")
+        company_name = data.get("company_name") or data.get("legal_name") or "COMPANY NAME NOT CONFIGURED"
+        cin = data.get("cin") or "N/A"
+        reg_office = data.get("registered_office") or "REGISTERED OFFICE NOT CONFIGURED"
+        meeting_no = data.get("meeting_number", "BM/2025-26/01")
+        meeting_date = data.get("meeting_date") or date.today().isoformat()
         meeting_time = data.get("meeting_time", "11:00 AM IST")
         venue = data.get("venue") or f"Registered Office: {reg_office}"
         directors_present = data.get("directors_present") or [
-            {"name": "Vikram Sharma", "din": "09876541", "designation": "Director"},
-            {"name": "Rohit Verma", "din": "09876542", "designation": "Managing Director"}
+            {"name": "Authorized Director", "din": "N/A", "designation": "Director"}
         ]
         resolutions = data.get("resolutions", [
-            "RESOLVED THAT the unaudited financial statements for Q3 FY25-26 be and are hereby approved.",
-            "RESOLVED THAT the bank reconciliation statement for the period ending Jan 31, 2026 be noted.",
-            "RESOLVED FURTHER THAT Mr. Rohit Verma, Director, be authorized to digitally sign and file necessary statutory forms with ROC."
+            "RESOLVED THAT the unaudited financial statements be and are hereby approved.",
+            "RESOLVED THAT the bank reconciliation statement be noted.",
+            "RESOLVED FURTHER THAT the Directors be authorized to digitally sign and file necessary statutory forms with ROC."
         ])
 
         present_str = ", ".join([
@@ -85,12 +84,12 @@ class DocumentAssemblyService:
         """
         Assembles Section 173(3) Notice of Board Meeting & Agenda binding Company Master Profile and CIN.
         """
-        company_name = data.get("company_name") or data.get("legal_name") or "ACME TECHNOLOGIES PRIVATE LIMITED"
-        cin = data.get("cin") or "U72200KA2024PTC189000"
-        reg_office = data.get("registered_office") or "Indiranagar, Bengaluru - 560038, Karnataka"
-        meeting_no = data.get("meeting_number", "BM/2025-26/05")
-        meeting_date = data.get("meeting_date", "2026-03-20")
-        meeting_time = data.get("meeting_time", "03:00 PM IST")
+        company_name = data.get("company_name") or data.get("legal_name") or "COMPANY NAME NOT CONFIGURED"
+        cin = data.get("cin") or "N/A"
+        reg_office = data.get("registered_office") or "REGISTERED OFFICE NOT CONFIGURED"
+        meeting_no = data.get("meeting_number", "BM/2025-26/01")
+        meeting_date = data.get("meeting_date") or date.today().isoformat()
+        meeting_time = data.get("meeting_time", "11:00 AM IST")
         venue = data.get("venue") or f"Registered Office: {reg_office} / Video Conference"
         agenda_items = data.get("agenda_items", [
             "1. Election of the Chairman of the Meeting",
@@ -127,12 +126,12 @@ class DocumentAssemblyService:
 
     @classmethod
     def assemble_letterhead(cls, data: Dict[str, Any]) -> bytes:
-        company_name = data.get("company_name") or data.get("legal_name") or "Acme Labs Pvt Ltd"
-        cin = data.get("cin") or "U72900KA2025PTC189012"
-        pan = data.get("pan") or "AABCK9012F"
-        gstin = data.get("gstin") or "29AABCK9012F1Z5"
-        reg_office = data.get("registered_office") or "Indiranagar, Bengaluru - 560038, Karnataka, India"
-        email = data.get("email") or "compliance@b00k5.internal"
+        company_name = data.get("company_name") or data.get("legal_name") or "COMPANY NAME NOT CONFIGURED"
+        cin = data.get("cin") or "N/A"
+        pan = data.get("pan") or "N/A"
+        gstin = data.get("gstin") or "N/A"
+        reg_office = data.get("registered_office") or "N/A"
+        email = data.get("email") or "compliance@company.in"
 
         lines = [
             f"{company_name.upper()}",
@@ -169,11 +168,11 @@ class DocumentAssemblyService:
 
     @classmethod
     def assemble_statutory_extract(cls, doc_code: str, data: Dict[str, Any]) -> bytes:
-        company_name = data.get("company_name") or data.get("legal_name") or "Acme Labs Pvt Ltd"
-        cin = data.get("cin") or "U72900KA2025PTC189012"
-        reg_office = data.get("registered_office") or "Indiranagar, Bengaluru - 560038, Karnataka, India"
-        pan = data.get("pan") or "AABCK9012F"
-        gstin = data.get("gstin") or "29AABCK9012F1Z5"
+        company_name = data.get("company_name") or data.get("legal_name") or "COMPANY NAME NOT CONFIGURED"
+        cin = data.get("cin") or "N/A"
+        reg_office = data.get("registered_office") or "N/A"
+        pan = data.get("pan") or "N/A"
+        gstin = data.get("gstin") or "N/A"
 
         doc_titles = {
             "COI": "CERTIFICATE OF INCORPORATION (EXTRACT)",

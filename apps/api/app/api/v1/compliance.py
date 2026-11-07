@@ -476,9 +476,9 @@ async def generate_statutory_document(
     strictly binding Company Master Profile, CIN, Registered Office, and Director Roster (DEF-01).
     """
     # 1. Bind Company Master Profile
-    payload["company_name"] = tenant.legal_name
-    payload["cin"] = tenant.cin or "U72200KA2024PTC189000"
-    payload["registered_office"] = tenant.registered_office or "Indiranagar, Bengaluru - 560038, Karnataka"
+    payload["company_name"] = tenant.legal_name or tenant.trade_name or "Company"
+    payload["cin"] = tenant.cin or "NOT CONFIGURED"
+    payload["registered_office"] = tenant.registered_office or "NOT CONFIGURED"
 
     # 2. Resolve & bind Director Roster
     directors_present = payload.get("directors_present")
@@ -495,7 +495,7 @@ async def generate_statutory_document(
             designation = "Managing Director" if role == "owner" else (role.replace("_", " ").title() if role else "Director")
             roster.append({
                 "name": f"{fn} {ln}".strip(),
-                "din": din or "09876541",
+                "din": din or "N/A",
                 "designation": designation
             })
 
@@ -509,7 +509,7 @@ async def generate_statutory_document(
                 ]
         if not roster:
             roster = [
-                {"name": "Authorized Director", "din": "09876541", "designation": "Director"}
+                {"name": "Authorized Director", "din": "N/A", "designation": "Director"}
             ]
         payload["directors_present"] = roster
 

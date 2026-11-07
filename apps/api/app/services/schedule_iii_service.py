@@ -481,14 +481,14 @@ class ScheduleIIIService:
         mgt7_active = cur_mgt7_payload if cur_mgt7_payload else prior_mgt7_payload
         if not mgt7_active and tenant.statutory_profile:
             mgt7_active = {
-                "srn": tenant.statutory_profile.get("mgt7_srn", "AC6319079"),
+                "srn": tenant.statutory_profile.get("mgt7_srn") or "PENDING FILING",
                 "financial_year": tenant.statutory_profile.get("mgt7_fy", "2025-26"),
                 "authorized_capital_inr": float(tenant.statutory_profile.get("authorized_capital_inr", 100000.0)),
                 "total_equity_shares": int(tenant.statutory_profile.get("total_equity_shares", 10000)),
                 "face_value_inr": float(tenant.statutory_profile.get("face_value_inr", 10.0)),
                 "paid_up_capital_inr": float(tenant.statutory_profile.get("paid_up_capital_inr", 100000.0)),
                 "paid_up_shares": int(tenant.statutory_profile.get("paid_up_shares", 10000)),
-                "net_worth_inr": float(tenant.statutory_profile.get("net_worth_inr", -63851.0)),
+                "net_worth_inr": float(tenant.statutory_profile.get("net_worth_inr", 0.0)),
                 "turnover_inr": float(tenant.statutory_profile.get("turnover_inr", 0.0)),
                 "shareholders": tenant.statutory_profile.get("shareholders") or [],
                 "promoter_shareholding": tenant.statutory_profile.get("shareholding_pattern") or []
@@ -535,10 +535,10 @@ class ScheduleIIIService:
             elif float(total_shareholders_funds) != 0:
                 nw_val = float(total_shareholders_funds)
             else:
-                nw_val = -63851.0
+                nw_val = 0.0
 
         mgt7_disclosure = {
-            "srn": mgt7_active.get("srn") or "AC6319079",
+            "srn": mgt7_active.get("srn") or "PENDING FILING",
             "financial_year": mgt7_active.get("financial_year") or "2025-26",
             "assessment_year": mgt7_active.get("assessment_year") or "2026-27",
             "authorized_capital_inr": float(mgt7_active.get("authorized_capital_inr", 100000.0)),
@@ -576,12 +576,16 @@ class ScheduleIIIService:
             "is_current_synchronized_from_vault": is_current_from_vault,
             "current_aoc4_srn": cur_sync.get("aoc4_anchor").srn_or_ack_number if cur_sync.get("aoc4_anchor") else None,
             "current_mgt7_srn": cur_sync.get("mgt7_anchor").srn_or_ack_number if cur_sync.get("mgt7_anchor") else None,
-            "prior_aoc4_srn": prior_sync.get("aoc4_anchor").srn_or_ack_number if prior_sync.get("aoc4_anchor") else "7616438575",
-            "prior_mgt7_srn": prior_sync.get("mgt7_anchor").srn_or_ack_number if prior_sync.get("mgt7_anchor") else "AC6319079",
+            "prior_aoc4_srn": prior_sync.get("aoc4_anchor").srn_or_ack_number if prior_sync.get("aoc4_anchor") else None,
+            "prior_mgt7_srn": prior_sync.get("mgt7_anchor").srn_or_ack_number if prior_sync.get("mgt7_anchor") else None,
             "provenance_banner": (
-                f"Statutory Financial Figures for FY {clean_fy_str} Synchronized from filed MCA Form AOC-4 (SRN: {cur_sync.get('aoc4_anchor').srn_or_ack_number if cur_sync.get('aoc4_anchor') else '7616438575'}) & Form MGT-7A (SRN: {cur_sync.get('mgt7_anchor').srn_or_ack_number if cur_sync.get('mgt7_anchor') else 'AC6319079'})"
+                f"Statutory Financial Figures for FY {clean_fy_str} Synchronized from filed MCA Form AOC-4 (SRN: {cur_sync.get('aoc4_anchor').srn_or_ack_number if cur_sync.get('aoc4_anchor') else 'NOT YET FILED'}) & Form MGT-7A (SRN: {cur_sync.get('mgt7_anchor').srn_or_ack_number if cur_sync.get('mgt7_anchor') else 'NOT YET FILED'})"
                 if is_current_from_vault
-                else f"Prior Year Comparative Figures (FY {prior_fy_str} / {prior_ay_label}) Synchronized from filed MCA Form AOC-4 (SRN: {prior_sync.get('aoc4_anchor').srn_or_ack_number if prior_sync.get('aoc4_anchor') else '7616438575'}) & Form MGT-7A (SRN: {prior_sync.get('mgt7_anchor').srn_or_ack_number if prior_sync.get('mgt7_anchor') else 'AC6319079'})"
+                else (
+                    f"Prior Year Comparative Figures (FY {prior_fy_str} / {prior_ay_label}) Synchronized from filed MCA Form AOC-4 (SRN: {prior_sync.get('aoc4_anchor').srn_or_ack_number}) & Form MGT-7A (SRN: {prior_sync.get('mgt7_anchor').srn_or_ack_number})"
+                    if (prior_sync.get("aoc4_anchor") and prior_sync.get("mgt7_anchor"))
+                    else f"Prior Year Comparative Figures (FY {prior_fy_str} / {prior_ay_label}) - Initial Fiscal Year / Pre-incorporation"
+                )
             )
         }
 

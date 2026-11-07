@@ -212,7 +212,7 @@ class StatutoryAnchorService:
             sh_paid_cnt = int(ext.get("paid_up_shares") or sh_tot)
             nw_val = ext.get("net_worth_inr")
             if nw_val is None:
-                nw_val = -63851.0 if clean_fy == "2025-26" else 0.0
+                nw_val = 0.0
             else:
                 nw_val = float(nw_val)
 

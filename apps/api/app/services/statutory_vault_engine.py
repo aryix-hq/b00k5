@@ -1462,7 +1462,7 @@ class StatutoryVaultEngine:
         nw = payload.get("net_worth_inr")
         if nw is None:
             m = re.search(r'Net\s+worth\s+of\s+the\s+company\s*([-\d\.,]+)', text, re.I)
-            nw = float(m.group(1).replace(',', '')) if m else -63851.0
+            nw = float(m.group(1).replace(',', '')) if m else 0.0
         return {
             "srn": res.get("srn_or_ack_number"),
             "authorized_capital_inr": float(auth_cap),

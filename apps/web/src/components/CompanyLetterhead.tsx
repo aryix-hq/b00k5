@@ -65,7 +65,7 @@ export function CompanyLetterhead({
       const storedOffice = localStorage.getItem('b00k5_registered_office');
 
       setCompany({
-        legalName: storedName || 'Acme Technologies Pvt Ltd',
+        legalName: storedName || 'Company',
         cin: storedCin || '',
         pan: storedPan || '',
         gstin: storedGstin || '',
@@ -82,11 +82,11 @@ export function CompanyLetterhead({
           .then(data => {
             if (data) {
               setCompany({
-                legalName: data.legal_name || 'Acme Labs Pvt Ltd',
-                cin: data.cin || 'U72900KA2026PTC123456',
-                pan: data.pan || 'AABCA1234F',
+                legalName: data.legal_name || 'Company',
+                cin: data.cin || '',
+                pan: data.pan || '',
                 gstin: data.gstin || '',
-                registeredOffice: data.registered_office || 'Karnataka, India',
+                registeredOffice: data.registered_office || '',
                 logoUrl: data.logo_url || ''
               });
               if (data.logo_url) {

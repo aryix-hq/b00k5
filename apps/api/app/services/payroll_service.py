@@ -734,7 +734,11 @@ class PayrollService:
             if emp.pf_opt_out or (p.employee_pf <= Decimal("0.00") and p.employer_pf <= Decimal("0.00")):
                 continue
 
-            uan = (emp.uan_number or "100984920192").strip()
+            if not emp.uan_number:
+                raise ValueError(
+                    f"Cannot generate EPFO ECR: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no UAN number configured."
+                )
+            uan = emp.uan_number.strip()
             name = f"{emp.first_name} {emp.last_name}".strip().upper()
             gross = int(round(float(p.gross_earnings)))
 
@@ -786,7 +790,11 @@ class PayrollService:
             if not emp.is_esi_eligible and p.employee_esi <= Decimal("0.00") and p.employer_esi <= Decimal("0.00"):
                 continue
 
-            ip_number = (emp.esic_number or "3109849201").strip()
+            if not emp.esic_number:
+                raise ValueError(
+                    f"Cannot generate ESIC Return: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no ESIC IP number configured."
+                )
+            ip_number = emp.esic_number.strip()
             name = f"{emp.first_name} {emp.last_name}".strip()
             days = int(round(float(p.paid_days)))
             wages = int(round(float(p.gross_earnings)))
@@ -1817,10 +1825,10 @@ class PayrollService:
             for p in payments
         ]
 
-        deductor_name = getattr(tenant, "legal_name", None) or getattr(tenant, "name", "Aryix Tech Private Limited")
-        deductor_pan = getattr(tenant, "pan", None) or getattr(tenant, "pan_number", "AABCA1234F")
-        deductor_tan = (tenant.statutory_profile or {}).get("tan", "BLRA12345D") if (tenant and hasattr(tenant, "statutory_profile") and tenant.statutory_profile) else "BLRA12345D"
-        deductor_addr = getattr(tenant, "registered_office", None) or getattr(tenant, "registered_address", "Bangalore, India")
+        deductor_name = getattr(tenant, "legal_name", None) or getattr(tenant, "name", "Company")
+        deductor_pan = getattr(tenant, "pan", None) or getattr(tenant, "pan_number", "N/A")
+        deductor_tan = (tenant.statutory_profile or {}).get("tan", "N/A") if (tenant and hasattr(tenant, "statutory_profile") and tenant.statutory_profile) else "N/A"
+        deductor_addr = getattr(tenant, "registered_office", None) or getattr(tenant, "registered_address", "N/A")
 
         return {
             "contractor_id": contractor.id,
@@ -1883,7 +1891,16 @@ class PayrollService:
         if not eligible_slips:
             raise ValueError("No payable payslips found with Net Pay > 0 in this payroll run.")
 
-        debit_acc = (debit_account or "1010000123456").strip()
+        tenant_stmt = select(Tenant).where(Tenant.id == run.tenant_id)
+        tenant_res = await session.execute(tenant_stmt)
+        tenant = tenant_res.scalar_one_or_none()
+
+        debit_acc = (
+            (debit_account or "").strip()
+            or ((getattr(tenant, "statutory_profile", None) or {}).get("disbursement_account") or "").strip()
+            or ((getattr(tenant, "statutory_profile", None) or {}).get("bank_account_number") or "").strip()
+            or "DISBURSEMENT_ACCOUNT_UNCONFIGURED"
+        )
         month_str = f"{run.month:02d}"
         year_str = str(run.year)
         today_dmy = datetime.utcnow().strftime("%d/%m/%Y")
@@ -1895,10 +1912,14 @@ class PayrollService:
             for p in eligible_slips:
                 emp = p.employee
                 ref_no = f"SAL{year_str}{month_str}{emp.employee_code}"[:20]
-                acc_no = (emp.bank_account_number or "000000000000").strip()
+                acc_no = (emp.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank account number configured.")
                 name = f"{emp.first_name} {emp.last_name}".strip().upper()
                 amt = f"{float(p.net_salary):.2f}"
-                ifsc = (emp.bank_ifsc_code or "ICIC0000011").strip().upper()
+                ifsc = (emp.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank IFSC code configured.")
                 email = (emp.email or "").strip()
                 remarks = f"Salary {month_str}/{year_str}"
                 rows.append(f'B00K5PAY,NEFT,N,"{ref_no}","{debit_acc}","{acc_no}","{name}",{amt},"{today_dmy}","{ifsc}","{email}","{remarks}"')
@@ -1911,10 +1932,14 @@ class PayrollService:
             for p in eligible_slips:
                 emp = p.employee
                 ref_no = f"SAL{year_str}{month_str}-{emp.employee_code}"[:20]
-                acc_no = (emp.bank_account_number or "000000000000").strip()
+                acc_no = (emp.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank account number configured.")
                 name = f"{emp.first_name} {emp.last_name}".strip().upper()
                 amt = f"{float(p.net_salary):.2f}"
-                ifsc = (emp.bank_ifsc_code or "SBIN0000001").strip().upper()
+                ifsc = (emp.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank IFSC code configured.")
                 info = f"Salary {month_str}/{year_str}"
                 rows.append(f'"{debit_acc}","{acc_no}","{name}",{amt},NEFT,"{ifsc}","{info}","{ref_no}"')
             return "\n".join(rows) + "\n"
@@ -1928,13 +1953,17 @@ class PayrollService:
                 emp = p.employee
                 txn_type = "R" if p.net_salary >= Decimal("200000.00") else "N"
                 ben_code = f"EMP-{emp.employee_code}"[:15]
-                acc_no = (emp.bank_account_number or "000000000000").strip()
+                acc_no = (emp.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank account number configured.")
                 amt = f"{float(p.net_salary):.2f}"
                 name = f"{emp.first_name} {emp.last_name}".strip().upper()
                 ref_no = f"SAL{year_str}{month_str}-{emp.employee_code}"[:20]
                 narration = f"Salary {month_str}/{year_str}"
                 email = (emp.email or "").strip()
-                ifsc = (emp.bank_ifsc_code or "HDFC0000001").strip().upper()
+                ifsc = (emp.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Employee {emp.first_name} {emp.last_name} ({emp.employee_code}) has no bank IFSC code configured.")
                 rows.append(f'"{txn_type}","{ben_code}","{acc_no}",{amt},"{name}","","{ref_no}","{narration}","","","","{email}","{ifsc}"')
             return "\n".join(rows) + "\n"
 
@@ -1971,7 +2000,16 @@ class PayrollService:
         if not payments:
             raise ValueError("No payable contractor claims found with Net Payable > 0.")
 
-        debit_acc = (debit_account or "1010000123456").strip()
+        tenant_stmt = select(Tenant).where(Tenant.id == tenant_id)
+        tenant_res = await session.execute(tenant_stmt)
+        tenant = tenant_res.scalar_one_or_none()
+
+        debit_acc = (
+            (debit_account or "").strip()
+            or ((getattr(tenant, "statutory_profile", None) or {}).get("disbursement_account") or "").strip()
+            or ((getattr(tenant, "statutory_profile", None) or {}).get("bank_account_number") or "").strip()
+            or "DISBURSEMENT_ACCOUNT_UNCONFIGURED"
+        )
         today_dmy = datetime.utcnow().strftime("%d/%m/%Y")
 
         if bank_format.lower() == "icici_cms":
@@ -1981,10 +2019,14 @@ class PayrollService:
             for p in payments:
                 c = p.contractor
                 ref_no = p.payment_number[:20]
-                acc_no = (c.bank_account_number or "000000000000").strip()
+                acc_no = (c.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank account number configured.")
                 name = c.name.strip().upper()
                 amt = f"{float(p.net_payable):.2f}"
-                ifsc = (c.bank_ifsc_code or "ICIC0000001").strip().upper()
+                ifsc = (c.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank IFSC code configured.")
                 email = (c.email or "").strip()
                 remarks = f"Inv {p.invoice_number}"[:30]
                 rows.append(f'B00K5PAY,NEFT,N,"{ref_no}","{debit_acc}","{acc_no}","{name}",{amt},"{today_dmy}","{ifsc}","{email}","{remarks}"')
@@ -1997,10 +2039,14 @@ class PayrollService:
             for p in payments:
                 c = p.contractor
                 ref_no = p.payment_number[:20]
-                acc_no = (c.bank_account_number or "000000000000").strip()
+                acc_no = (c.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank account number configured.")
                 name = c.name.strip().upper()
                 amt = f"{float(p.net_payable):.2f}"
-                ifsc = (c.bank_ifsc_code or "SBIN0000001").strip().upper()
+                ifsc = (c.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank IFSC code configured.")
                 info = f"Inv {p.invoice_number}"[:30]
                 rows.append(f'"{debit_acc}","{acc_no}","{name}",{amt},NEFT,"{ifsc}","{info}","{ref_no}"')
             return "\n".join(rows) + "\n"
@@ -2014,13 +2060,17 @@ class PayrollService:
                 c = p.contractor
                 txn_type = "R" if p.net_payable >= Decimal("200000.00") else "N"
                 ben_code = f"CNT-{c.contractor_code}"[:15]
-                acc_no = (c.bank_account_number or "000000000000").strip()
+                acc_no = (c.bank_account_number or "").strip()
+                if not acc_no:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank account number configured.")
                 amt = f"{float(p.net_payable):.2f}"
                 name = c.name.strip().upper()
                 ref_no = p.payment_number[:20]
                 narration = f"Inv {p.invoice_number} TDS u/s {p.tds_section}"[:30]
                 email = (c.email or "").strip()
-                ifsc = (c.bank_ifsc_code or "HDFC0000001").strip().upper()
+                ifsc = (c.bank_ifsc_code or "").strip().upper()
+                if not ifsc:
+                    raise ValueError(f"Cannot generate CMS payout: Contractor {c.name} ({c.contractor_code}) has no bank IFSC code configured.")
                 rows.append(f'"{txn_type}","{ben_code}","{acc_no}",{amt},"{name}","","{ref_no}","{narration}","","","","{email}","{ifsc}"')
             return "\n".join(rows) + "\n"
 

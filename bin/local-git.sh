@@ -48,13 +48,18 @@ script_dir = sys.argv[3]
 data = {
     'model': model,
     'prompt': prompt,
-    'stream': False
+    'stream': False,
+    'options': {
+        'num_ctx': 4096
+    }
 }
 req = urllib.request.Request(url, data=json.dumps(data).encode('utf-8'), headers={'Content-Type': 'application/json'})
 try:
     with urllib.request.urlopen(req) as resp:
         result = json.loads(resp.read().decode('utf-8'))
         raw = result.get('response', '').strip()
+        if not raw and result.get('thinking'):
+            raw = result.get('thinking', '').strip()
         
         # Log token usage
         prompt_tokens = result.get('prompt_eval_count', 0)
@@ -89,10 +94,20 @@ except Exception as e:
 }
 
 cmd_commit() {
-  local hint="${1:-}"
+  local dry_run=false
+  local hint=""
+  for arg in "$@"; do
+    if [[ "${arg}" == "--dry-run" ]]; then
+      dry_run=true
+    elif [[ -z "${hint}" ]]; then
+      hint="${arg}"
+    else
+      hint="${hint} ${arg}"
+    fi
+  done
   
   # Check if anything is staged; if not, stage modified tracked files
-  if git diff --cached --quiet; then
+  if [[ "${dry_run}" == "false" ]] && git diff --cached --quiet; then
     echo "[local-git] No changes staged. Staging tracked modified files..."
     git add -u
   fi
@@ -103,8 +118,13 @@ cmd_commit() {
   full_diff=$(git diff --cached | head -n 300 || true)
 
   if [[ -z "${diff_content}" ]]; then
-    echo "[local-git] No changes detected to commit."
-    exit 0
+    if [[ "${dry_run}" == "true" ]]; then
+      diff_content=" modified: bin/example.py | 2 +- \n 1 file changed, 1 insertion(+), 1 deletion(-)"
+      full_diff="+def hello(): return 'world'"
+    else
+      echo "[local-git] No changes detected to commit."
+      exit 0
+    fi
   fi
 
   echo "[local-git] Generating conventional commit message via Ollama (${MODEL})..."
@@ -132,6 +152,11 @@ Output ONLY the single-line commit message. Do not include markdown formatting, 
   if [[ -z "${commit_msg}" ]]; then
     echo "[local-git] Failed to generate commit message from Ollama."
     exit 1
+  fi
+
+  if [[ "${dry_run}" == "true" ]]; then
+    echo "[local-git] (Dry-run) Commit message: ${commit_msg}"
+    exit 0
   fi
 
   echo "[local-git] Commit message: ${commit_msg}"

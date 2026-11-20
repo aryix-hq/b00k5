@@ -1,4 +1,5 @@
 # FEAT-XXX: [Feature Title]
+<!-- INV-DOC-04: Calculate FEAT-XXX for the active project via 'ai-agents next-id feature'. Never carry over IDs from other projects. -->
 
 > **Lifecycle Stage**: Stage 2 (Product Requirements & RICE Prioritization)  
 > **Status**: Draft | Under Review | Approved | In Execution | Completed  

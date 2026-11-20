@@ -1827,7 +1827,7 @@ class PayrollService:
 
         deductor_name = getattr(tenant, "legal_name", None) or getattr(tenant, "name", "Company")
         deductor_pan = getattr(tenant, "pan", None) or getattr(tenant, "pan_number", "N/A")
-        deductor_tan = (tenant.statutory_profile or {}).get("tan", "N/A") if (tenant and hasattr(tenant, "statutory_profile") and tenant.statutory_profile) else "N/A"
+        deductor_tan = ((tenant.statutory_profile or {}).get("tan") or "N/A") if (tenant and hasattr(tenant, "statutory_profile") and tenant.statutory_profile) else "N/A"
         deductor_addr = getattr(tenant, "registered_office", None) or getattr(tenant, "registered_address", "N/A")
 
         return {

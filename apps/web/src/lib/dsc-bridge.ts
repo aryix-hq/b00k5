@@ -29,9 +29,14 @@ export async function checkBridgeStatus(): Promise<BridgeStatus> {
 
 export async function signHashViaBridge(pin: string, document_sha256_hex: string) {
   const url = BRIDGE_URL.replace('ws://', 'http://').replace('wss://', 'https://');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const bridgeToken = process.env.NEXT_PUBLIC_BRIDGE_TOKEN;
+  if (bridgeToken) {
+    headers['X-Bridge-Token'] = bridgeToken;
+  }
   const res = await fetch(`${url}/sign-hash`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ pin, document_sha256_hex }),
   });
 

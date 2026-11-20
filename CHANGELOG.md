@@ -5,6 +5,19 @@ All notable changes to `b00k5` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-11-20
+
+### Security & Hardening
+- **FEAT-001 / PLAN-008: Trust, Security Hardening, and Wedge Positioning (`bin/create_admin.py`, `scripts/create_admin.py`, `install.sh`, `bin/quickstart.sh`, `bridge/signer_service.py`, `apps/web/src/lib/dsc-bridge.ts`, `docker-compose.yml`, `tests/integration/test_bcdr_restore_attestation.py`, `.agents/deploy/RESTORE_ATTESTATION.json`)**:
+  - **Phase 1 (Default Credentials Purge & Secure Admin Provisioning)**: Completely purged default administrator credentials (`admin@acme.corp / Admin@12345`) across `README.md`, `install.sh`, `docs/API_REFERENCE.md`, and `seed_data.py`. Built `bin/create_admin.py` and `scripts/create_admin.py` providing interactive administrative account setup with `bcrypt` password hashing, input validation, and automatic tenant association.
+  - **Phase 1 (CI/CD Pipeline Expansion)**: Updated `.github/workflows/ci.yml` to automatically execute the full integration test suite on every pull request and push to `main`.
+  - **Phase 2 (Living Context Synchronization)**: Fully synchronized the 6 canonical living context documents (`prd.md`, `architecture.md`, `tasks.md`, `rules.md`, `design.md`, `memory.md`) anchoring b00k5's "Golden Triangle" wedge: General Ledger Invariant ($\sum \text{Dr} \equiv \sum \text{Cr}$), 3-Tier Bank Reconciliation, and 1-Click 9-Section Auditor Dossier under Indian statutory law (Companies Act 2013, CGST Act 2017, Income Tax Act 1961).
+  - **Phase 3 (Hardware DSC Bridge Request Authentication & Strict CORS)**: Implemented `verify_bridge_token` dependency in `bridge/signer_service.py` requiring valid `X-Bridge-Token` header for USB token hash signing when `BRIDGE_AUTH_TOKEN` is configured. Pinned allowed CORS origins strictly to `http://localhost:3000`, `http://127.0.0.1:3000`, and `http://localhost:8000` to prevent cross-origin drive-by signing from untrusted browser tabs. Added matching token forwarding in `apps/web/src/lib/dsc-bridge.ts`.
+  - **Phase 3 (Automated BCDR Disaster Recovery Staging Verification & Attestation)**: Implemented `tests/integration/test_bcdr_restore_attestation.py` verifying live `pg_dump -Fc` binary dump generation, AES-256-GCM authenticated encryption/decryption, gzip compression/decompression, and the 7-Point Staging Disaster Recovery Gate. Successfully certified disaster recovery readiness and exported signed `.agents/deploy/RESTORE_ATTESTATION.json` attestation certificate.
+  - **Phase 4 (Chartered Accountant Collaboration & Distribution Playbook)**: Authored `wiki/CA_COLLABORATION_AND_DISTRIBUTION_GUIDE.md` detailing the 9-Section Auditor Dossier, the Statutory Justification Gate for unvouched transactions, and multi-tenant firm deployment for Indian audit practitioners.
+  - **Phase 4 (ARYIX Dogfooding Case Study)**: Authored `wiki/DOGFOODING_CASE_STUDY_ARYIX.md` documenting ARYIX's internal production deployment running 100% of corporate books, multi-account banking feeds, contractor TDS, MCA board minutes with Class 3 USB DSC signing, and statutory audit filings on b00k5 with zero synthetic data.
+  - **Phase 4 (1-Click Quickstart Engine)**: Built `bin/quickstart.sh` providing turnkey installation, high-entropy sovereign secret generation, container health polling, and interactive zero-default admin provisioning.
+
 ## [Unreleased] - 2026-11-07
 
 ### Fixed

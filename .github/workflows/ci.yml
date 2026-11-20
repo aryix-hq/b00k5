@@ -151,7 +151,13 @@ jobs:
           SECRET_KEY: "b00k5_default_dev_jwt_secret_key_change_in_prod_2026"
           PYTHONPATH: "apps/api"
         run: |
-          pytest tests/integration/test_critical_fixes.py tests/integration/test_phase8_statutory_baseline_and_advance_tax.py -v
+          pytest tests/integration/test_critical_fixes.py \
+                 tests/integration/test_phase8_statutory_baseline_and_advance_tax.py \
+                 tests/integration/test_comprehensive_codebase_defect_remediation.py \
+                 tests/integration/test_auditor_dossier_indian_datetime_and_payroll_integrity.py \
+                 tests/integration/test_statutory_justification_gate.py \
+                 tests/integration/test_expense_strike_off_and_auditor_export.py \
+                 tests/integration/test_stakeholder_dossier_and_bcp.py -v
 
       - name: Execute Automated SRE Disaster Recovery Drill
         env:

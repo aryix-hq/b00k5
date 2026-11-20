@@ -117,16 +117,16 @@ cp .env.example .env
 # 3. Launch container fleet in detached mode
 docker compose up -d --build
 
-# 4. Seed demonstration tenant and Schedule III accounts
-docker exec b00k5_api python /app/seed_data.py
+# 4. Provision initial root administrator (zero default credentials)
+docker exec -it b00k5_api python /app/scripts/create_admin.py
 ```
 
 ### Deployed Services & Access Points:
 
-| Service | Endpoint URL | Default Credentials | Description |
+| Service | Endpoint URL | Authentication | Description |
 | :--- | :--- | :--- | :--- |
-| **Web Application** | [http://localhost:3000](http://localhost:3000) | `admin@acme.corp` / `Admin@12345` | Next.js 15 App Router GUI |
-| **FastAPI Core Engine** | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive Swagger UI | OpenAPI 3.1 REST APIs |
+| **Web Application** | [http://localhost:3000](http://localhost:3000) | Initialized via Step 4 | Next.js 15 App Router GUI |
+| **FastAPI Core Engine** | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive Swagger UI / JWT | OpenAPI 3.1 REST APIs |
 | **MinIO Storage Console**| [http://localhost:9001](http://localhost:9001) | User: `minio_storage_admin` (in `.env`) | Sovereign S3 Document Vault |
 | **MinIO S3 API Endpoint**| [http://localhost:9000](http://localhost:9000) | S3 Compatible API | Binary object streaming |
 | **Hardware DSC Bridge** | [http://localhost:28045/status](http://localhost:28045/status) | Localhost loopback daemon | PKCS#11 USB Token Daemon |

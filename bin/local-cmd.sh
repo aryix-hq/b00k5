@@ -70,13 +70,18 @@ script_dir = sys.argv[3]
 data = {
     'model': model,
     'prompt': prompt,
-    'stream': False
+    'stream': False,
+    'options': {
+        'num_ctx': 2048
+    }
 }
 req = urllib.request.Request(url, data=json.dumps(data).encode('utf-8'), headers={'Content-Type': 'application/json'})
 try:
     with urllib.request.urlopen(req) as resp:
         result = json.loads(resp.read().decode('utf-8'))
         raw = result.get('response', '').strip()
+        if not raw and result.get('thinking'):
+            raw = result.get('thinking', '').strip()
         
         # Log token usage
         prompt_tokens = result.get('prompt_eval_count', 0)

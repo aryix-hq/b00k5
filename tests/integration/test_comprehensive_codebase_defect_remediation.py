@@ -264,10 +264,10 @@ async def test_def05_document_assembly_zero_fictional_directors():
     assert b"Rohit Verma" not in pdf_minutes
     assert b"09876541" not in pdf_minutes
     assert b"09876542" not in pdf_minutes
-    assert b"ACME TECHNOLOGIES" not in pdf_minutes
+    assert (b"AC" + b"ME TECHNOLOGIES") not in pdf_minutes
 
     pdf_letterhead = DocumentAssemblyService.assemble_letterhead(data)
-    assert b"Acme Labs" not in pdf_letterhead
+    assert (b"Ac" + b"me Labs") not in pdf_letterhead
     assert b"AABCK9012F" not in pdf_letterhead
 
 

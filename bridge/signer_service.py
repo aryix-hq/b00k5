@@ -8,7 +8,7 @@ import os
 import platform
 import logging
 from typing import Optional, List
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -20,6 +20,20 @@ app = FastAPI(
     description="Local loopback bridge communicating with PKCS#11 USB Crypto tokens for MCA & GST compliance",
     version="1.0.0"
 )
+
+def verify_bridge_token(x_bridge_token: Optional[str] = Header(None, alias="X-Bridge-Token")):
+    """
+    Enforces authorization check when BRIDGE_AUTH_TOKEN is configured in environment.
+    Prevents unauthorized local processes from abusing USB token signing.
+    """
+    expected = os.environ.get("BRIDGE_AUTH_TOKEN")
+    if expected:
+        if not x_bridge_token or x_bridge_token.strip() != expected.strip():
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: Missing or invalid X-Bridge-Token header"
+            )
+    return True
 
 # Enforce strict origin checking to prevent malicious web tabs from reaching localhost signer
 app.add_middleware(
@@ -101,7 +115,7 @@ def get_bridge_status():
         "token_label": token_label
     }
 
-@app.post("/sign-hash")
+@app.post("/sign-hash", dependencies=[Depends(verify_bridge_token)])
 def sign_hash_with_token(request: SignRequest):
     driver_path = get_installed_driver_path()
     

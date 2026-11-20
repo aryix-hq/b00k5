@@ -42,8 +42,8 @@ Authenticates credentials, enforces token-bucket rate limiting, and issues a JWT
 * **Request Body:**
   ```json
   {
-    "email": "admin@acme.corp",
-    "password": "Admin@12345"
+    "email": "founder@yourcompany.in",
+    "password": "<your-secure-password>"
   }
   ```
 * **Response (200 OK):**
@@ -52,7 +52,7 @@ Authenticates credentials, enforces token-bucket rate limiting, and issues a JWT
     "access_token": "eyJhbGciOi...",
     "token_type": "bearer",
     "user_id": "33333333-3333-3333-3333-333333333333",
-    "email": "admin@acme.corp",
+    "email": "founder@yourcompany.in",
     "tenant_id": "11111111-1111-1111-1111-111111111111",
     "role": "owner"
   }

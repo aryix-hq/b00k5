@@ -129,6 +129,9 @@ services:
       - ./tests:/app/tests
       - ./seed_data.py:/app/seed_data.py
       - ./scripts:/app/scripts
+      - ./bin:/app/bin
+      - ./bridge:/app/bridge
+      - ./.agents:/app/.agents
     networks:
       b00k5-net:
         aliases:

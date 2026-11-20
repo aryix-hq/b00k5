@@ -1,4 +1,5 @@
 # RES-XXX: [Research Initiative Title]
+<!-- INV-DOC-04: Calculate RES-XXX for the active project via 'ai-agents next-id research'. Never carry over IDs from other projects. -->
 
 > **Status**: [Discovery | In Review | Completed | Superseded]  
 > **Date**: YYYY-MM-DD  

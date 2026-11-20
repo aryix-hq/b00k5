@@ -256,9 +256,9 @@ echo -e "  • OpenAPI Schema:          ${CYAN}http://localhost:8000/openapi.jso
 echo -e "  • MinIO S3 Console:        ${CYAN}http://localhost:9001${NC}"
 echo -e "  • Hardware DSC Bridge:     ${CYAN}http://localhost:28045/status${NC}"
 
-echo -e "\n${BOLD}Default Authentication Credentials (Seed Data):${NC}"
-echo -e "  • Admin / Founder Login:   ${YELLOW}admin@acme.corp${NC} / password: ${YELLOW}Admin@12345${NC}"
-echo -e "  • Auditor / CA Login:      ${YELLOW}auditor@acme.corp${NC} / password: ${YELLOW}Admin@12345${NC}"
+echo -e "\n${BOLD}Administrator Account Provisioning:${NC}"
+echo -e "  To initialize your secure administrator account (zero default passwords):"
+echo -e "    ${CYAN}docker exec -it b00k5_api python /app/scripts/create_admin.py${NC}"
 echo -e "  • MinIO Storage Admin:     ${YELLOW}minio_storage_admin${NC} / (check .env)"
 
 echo -e "\n${BOLD}Hardware USB DSC Signer Bridge:${NC}"

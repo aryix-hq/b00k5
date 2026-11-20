@@ -81,14 +81,14 @@ def generate_sql_seed_script() -> str:
     ON CONFLICT (id) DO UPDATE SET legal_name = EXCLUDED.legal_name, cin = EXCLUDED.cin, gstin = EXCLUDED.gstin, pan = EXCLUDED.pan;
     """)
 
-    # 2. Users (Password: Admin@12345 / password123)
+    # 2. Demonstration Users (Dev Sandbox Only)
     pwd_hash = "$2b$12$7kPsk2f15KkgFj0tX1X7w.gYc06R7B.U6xR0s8yXvK5u7N21xG9ye"
     sql.append(f"""
     INSERT INTO users (id, email, password_hash, first_name, last_name, phone, is_active)
     VALUES
-    ('{USER_1_ID}', 'admin@acme.corp', '{pwd_hash}', 'Vikram', 'Sharma', '+919876543210', true),
-    ('{USER_2_ID}', 'auditor@acme.corp', '{pwd_hash}', 'Rohit', 'Verma', '+919876543211', true),
-    ('{USER_3_ID}', 'admin@zenith.corp', '{pwd_hash}', 'Siddharth', 'Rao', '+919876543212', true)
+    ('{USER_1_ID}', 'demo.founder@b00k5.local', '{pwd_hash}', 'Vikram', 'Sharma', '+919876543210', true),
+    ('{USER_2_ID}', 'demo.auditor@b00k5.local', '{pwd_hash}', 'Rohit', 'Verma', '+919876543211', true),
+    ('{USER_3_ID}', 'demo.zenith@b00k5.local', '{pwd_hash}', 'Siddharth', 'Rao', '+919876543212', true)
     ON CONFLICT (id) DO NOTHING;
     """)
 

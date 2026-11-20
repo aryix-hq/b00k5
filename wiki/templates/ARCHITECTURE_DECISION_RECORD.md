@@ -1,4 +1,5 @@
 # ADR-XXX: [Decision Title]
+<!-- INV-DOC-04: Calculate ADR-XXX for the active project via 'ai-agents next-id adr'. Never carry over IDs from other projects. -->
 
 - **Status**: Proposed | Accepted | Rejected | Deprecated | Superseded
 - **Deciders**: [Architect, EM, Database Architect, CISO]

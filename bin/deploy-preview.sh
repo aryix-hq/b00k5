@@ -26,35 +26,85 @@ log_success() { echo -e "${GREEN}[SUCCESS]${NC} $1"; }
 log_warn()    { echo -e "${YELLOW}[WARNING]${NC} $1"; }
 log_error()   { echo -e "${RED}[ERROR]${NC} $1" >&2; }
 
-# Parse arguments
-TARGET_BRANCH="${1:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "preview")}"
-PORT="${2:-8080}"
+# Parse arguments and options
+ENV_TYPE="preview"
+PORT=""
 TEST_AND_EXIT=false
+TARGET_BRANCH=""
 
-if [[ "${3:-}" == "--test-and-exit" || "${2:-}" == "--test-and-exit" ]]; then
-  TEST_AND_EXIT=true
-  if [[ "${2:-}" == "--test-and-exit" ]]; then
-    PORT=8080
+POSITIONAL=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --qa)
+      ENV_TYPE="qa"
+      shift
+      ;;
+    --staging)
+      ENV_TYPE="staging"
+      shift
+      ;;
+    --env)
+      ENV_TYPE="${2:-preview}"
+      shift 2
+      ;;
+    --test-and-exit)
+      TEST_AND_EXIT=true
+      shift
+      ;;
+    --prod|--production)
+      log_warn "Direct targeting of 'production' is strictly prohibited in preview/test scripts!"
+      log_warn "Production is protected. Redirecting to 'staging' environment."
+      ENV_TYPE="staging"
+      shift
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Restore positional parameters
+set -- "${POSITIONAL[@]:-}"
+
+# Resolve target branch
+if [[ -n "${1:-}" && "${1:-}" != [0-9]* ]]; then
+  TARGET_BRANCH="$1"
+  shift || true
+else
+  TARGET_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "preview")"
+fi
+
+# Resolve port
+if [[ -n "${1:-}" && "${1:-}" =~ ^[0-9]+$ ]]; then
+  PORT="$1"
+else
+  if [[ "${ENV_TYPE}" == "qa" ]]; then
+    PORT="8095"
+  elif [[ "${ENV_TYPE}" == "staging" ]]; then
+    PORT="8090"
+  else
+    PORT="8080"
   fi
 fi
 
-echo -e "${CYAN}================================================================${NC}"
-echo -e "${CYAN}   ANTIGRAVITY SAFE BRANCH PREVIEW BUILD & DEPLOY ENGINE       ${NC}"
-echo -e "${CYAN}================================================================${NC}"
-log_info "Target Branch : ${TARGET_BRANCH}"
-log_info "Target Port   : ${PORT}"
-log_info "Test & Exit   : ${TEST_AND_EXIT}"
-
-# 1. MAIN BRANCH SAFETY CHECK
+# Hard protection: If main/master is checked out, never touch prod; test in staging/qa
 if [[ "${TARGET_BRANCH}" == "main" || "${TARGET_BRANCH}" == "master" ]]; then
-  log_warn "Direct preview deployment of protected '${TARGET_BRANCH}' branch detected."
-  log_warn "Branch protection policy: Feature work must occur on 'feat/*', 'fix/*', or 'refactor/*'."
-  read -p "Are you sure you want to deploy a preview of the main branch? (y/N): " -r CONFIRM
-  if [[ ! "${CONFIRM}" =~ ^[Yy]$ ]]; then
-    log_error "Aborted deployment to protect main branch."
-    exit 1
-  fi
+  log_warn "Deployment validation on protected '${TARGET_BRANCH}' branch detected."
+  log_info "Enforcing isolation: Building in 'staging' environment (Production is strictly untouched)."
+  ENV_TYPE="staging"
 fi
+
+ENV_UPPER="$(echo "${ENV_TYPE}" | tr '[:lower:]' '[:upper:]')"
+
+echo -e "${CYAN}================================================================${NC}"
+echo -e "${CYAN}   ANTIGRAVITY SAFE ${ENV_UPPER} PREVIEW BUILD & DEPLOY ENGINE       ${NC}"
+echo -e "${CYAN}================================================================${NC}"
+log_info "Target Environment : ${ENV_UPPER} (100% Isolated from Production)"
+log_info "Target Branch      : ${TARGET_BRANCH}"
+log_info "Target Port        : ${PORT}"
+log_info "Test & Exit        : ${TEST_AND_EXIT}"
+log_info "Production Status  : ${GREEN}Protected & Untouched${NC}"
 
 # 2. CODE HYGIENE & SYNTAX CHECKS
 log_info "Step 1/5: Running static syntax and hygiene checks..."
@@ -150,24 +200,19 @@ log_info "Step 3/5: Building and starting preview environment on port ${PORT}...
 PROJECT_NAME="$(basename "$(pwd)" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
 BRANCH_SLUG="$(echo "${TARGET_BRANCH}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g' | sed 's/^-//;s/-$//')"
 
-if [[ "${TARGET_BRANCH}" == "main" || "${TARGET_BRANCH}" == "master" ]]; then
-  ENV_TYPE="production"
-  CONTAINER_NAME="${PROJECT_NAME}-main-${PORT}"
-  CONTAINER_TAG="${PROJECT_NAME}-prod:${BRANCH_SLUG}"
-else
-  ENV_TYPE="preview"
-  CONTAINER_NAME="${PROJECT_NAME}-preview-${BRANCH_SLUG}-${PORT}"
-  CONTAINER_TAG="${PROJECT_NAME}-preview:${BRANCH_SLUG}"
-fi
+CONTAINER_NAME="${PROJECT_NAME}-${ENV_TYPE}-${BRANCH_SLUG}-${PORT}"
+CONTAINER_TAG="${PROJECT_NAME}-${ENV_TYPE}:${BRANCH_SLUG}"
 
-log_info "Environment    : ${ENV_TYPE}"
+log_info "Environment    : ${ENV_UPPER} (Isolated from Production)"
 log_info "Container Name : ${CONTAINER_NAME}"
 log_info "Image Tag      : ${CONTAINER_TAG}"
 
+CONTAINER_STARTED=false
+
 # Check for Docker or native fallback
-if command -v docker >/dev/null 2>&1 && [[ -f "Dockerfile" || -f "docker-compose.yml" ]]; then
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [[ -f "Dockerfile" || -f "docker-compose.yml" ]]; then
   if [[ -f "Dockerfile" ]]; then
-    log_info "Building ${ENV_TYPE} Docker image: ${CONTAINER_TAG}..."
+    log_info "Building ${ENV_UPPER} Docker image: ${CONTAINER_TAG}..."
     docker build -t "${CONTAINER_TAG}" .
     
     # Teardown existing container on the same port if running
@@ -177,11 +222,18 @@ if command -v docker >/dev/null 2>&1 && [[ -f "Dockerfile" || -f "docker-compose
       docker stop "${EXISTING_ID}" >/dev/null
     fi
 
-    log_info "Starting ${ENV_TYPE} container on port ${PORT}..."
-    docker run -d --rm -p "${PORT}:${PORT}" --name "${CONTAINER_NAME}" "${CONTAINER_TAG}"
+    log_info "Starting ${ENV_UPPER} container on port ${PORT}..."
+    docker run -d --rm \
+      -p "${PORT}:${PORT}" \
+      -e "NODE_ENV=${ENV_TYPE}" \
+      -e "APP_ENV=${ENV_TYPE}" \
+      -e "PORT=${PORT}" \
+      --name "${CONTAINER_NAME}" \
+      "${CONTAINER_TAG}"
+    CONTAINER_STARTED=true
   fi
 else
-  log_warn "No Dockerfile found. Proceeding with host-based ${ENV_TYPE} execution verification..."
+  log_warn "Docker unavailable or no Dockerfile present. Proceeding with host-based ${ENV_TYPE} execution verification..."
   # If package.json has a build or test script, run it
   if [[ -f "package.json" ]]; then
     if grep -q '"test"' package.json; then
@@ -195,24 +247,28 @@ else
 fi
 
 # 5. ZERO-MOCK HEALTHCHECK & VERIFICATION
-log_info "Step 4/5: Running live healthcheck against preview endpoint..."
-MAX_RETRIES=10
-RETRY_COUNT=0
-HEALTHY=false
+if [[ "${CONTAINER_STARTED}" == "true" ]]; then
+  log_info "Step 4/5: Running live healthcheck against ${ENV_UPPER} endpoint..."
+  MAX_RETRIES=10
+  RETRY_COUNT=0
+  HEALTHY=false
 
-while [[ ${RETRY_COUNT} -lt ${MAX_RETRIES} ]]; do
-  if curl -s -f "http://localhost:${PORT}/healthz" >/dev/null 2>&1 || curl -s -f "http://localhost:${PORT}/" >/dev/null 2>&1; then
-    HEALTHY=true
-    break
+  while [[ ${RETRY_COUNT} -lt ${MAX_RETRIES} ]]; do
+    if curl -s -f "http://localhost:${PORT}/healthz" >/dev/null 2>&1 || curl -s -f "http://localhost:${PORT}/" >/dev/null 2>&1; then
+      HEALTHY=true
+      break
+    fi
+    sleep 1
+    RETRY_COUNT=$((RETRY_COUNT + 1))
+  done
+
+  if [[ "${HEALTHY}" == "true" ]]; then
+    log_success "Service is healthy and responding on http://localhost:${PORT}"
+  else
+    log_warn "No HTTP response on port ${PORT} within timeout."
   fi
-  sleep 1
-  RETRY_COUNT=$((RETRY_COUNT + 1))
-done
-
-if [[ "${HEALTHY}" == "true" ]]; then
-  log_success "Service is healthy and responding on http://localhost:${PORT}"
 else
-  log_warn "No HTTP response on port ${PORT} within timeout. (Service may not expose an HTTP server or requires manual start)."
+  log_info "Step 4/5: Host-based test mode: Service container was not launched; skipping HTTP port polling."
 fi
 
 # 6. REPORT & TEARDOWN OR PREVIEW URL

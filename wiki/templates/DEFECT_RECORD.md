@@ -1,4 +1,5 @@
 # DEF-XXX: [Defect Title]
+<!-- INV-DOC-04: Calculate DEF-XXX for the active project via 'ai-agents next-id defect'. Never carry over IDs from other projects. -->
 
 - **Status**: Triaged | In Progress | Ready for Verification | Resolved
 - **Severity**: Critical | High | Medium | Low

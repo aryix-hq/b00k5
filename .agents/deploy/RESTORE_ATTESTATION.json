@@ -1,0 +1,30 @@
+{
+  "attestation_id": "BCDR-RESTORE-9A8452D89CED",
+  "timestamp_utc": "2026-11-20T05:39:49.034453Z",
+  "engine": "PostgreSQL 16 Custom Archive (pg_dump -Fc)",
+  "cipher": "AES-256-GCM (AEAD Nonce 96-bit, Tag 128-bit)",
+  "archive_filename": "b00k5_backup_global_tenant_2026-11-20_053949.sql.gz.enc",
+  "encrypted_size_bytes": 526344,
+  "raw_dump_size_bytes": 721042,
+  "sha256_manifest": "704053d9c7b30be902a71192dc2b58e67644381f0cbf26492dad0b63c9cdfc21",
+  "pgdmp_magic_verified": true,
+  "gates_verified": [
+    "Gate 0: Incomplete Upload Rejection",
+    "Gate 1: SHA-256 Manifest Checksum Equality",
+    "Gate 2: AES-256-GCM Authenticated Decryption & Gzip Decompression",
+    "Gate 3: RPO Freshness & Stale Snapshot Defense",
+    "Gate 4: Document Vault Attachment Completeness",
+    "Gate 5: Double-Entry Balanced Ledger Invariant (|Sum(Dr) - Sum(Cr)| == 0)",
+    "Gate 6: Zero-Loss Atomic Cutover with Rollback Circuit Breaker"
+  ],
+  "dsc_bridge_security": {
+    "token_authentication": "ENFORCED (X-Bridge-Token)",
+    "cors_pinned_origins": [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:8000"
+    ]
+  },
+  "certified_status": "CERTIFIED_DISASTER_RECOVERY_READY",
+  "certified_by": "b00k5 Autonomous SRE & BCDR Engine"
+}

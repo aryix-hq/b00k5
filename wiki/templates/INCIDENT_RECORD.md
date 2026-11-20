@@ -1,4 +1,5 @@
 # INC-XXX: [Incident Title]
+<!-- INV-DOC-04: Calculate INC-XXX for the active project via 'ai-agents next-id incident'. Never carry over IDs from other projects. -->
 
 - **Status**: Investigating | Identified | Mitigated | Resolved | Post-Mortem Complete
 - **Severity**: SEV-1 (Critical Outage) | SEV-2 (Major Impairment) | SEV-3 (Minor Degrade)

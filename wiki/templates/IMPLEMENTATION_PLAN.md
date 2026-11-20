@@ -1,4 +1,5 @@
 # PLAN-{{ID}}: {{TITLE}}
+<!-- INV-DOC-04: Calculate PLAN-XXX for the active project via 'ai-agents next-id plan'. Never carry over IDs from other projects. -->
 
 > **Lifecycle Stage**: Stage 3 (Phased Project Planning)  
 > **Status**: [PENDING | IN_PROGRESS | COMPLETED]  

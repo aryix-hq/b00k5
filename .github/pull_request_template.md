@@ -32,13 +32,18 @@
 
 ---
 
-## 4. Documentation & Living Document Checklist
-- [ ] Upstream Feature Spec (`wiki/features/FEAT-XXX.md`) and Implementation Plan (`wiki/plans/PLAN-XXX.md`) phase status updated
-- [ ] Living Architecture (`wiki/ARCHITECTURE.md`) and DB Schema (`wiki/DATABASE_SCHEMA.md`) updated if relevant
-- [ ] All defects logged in `wiki/defects/` are marked Remediated
-- [ ] `CHANGELOG.md` updated under `[Unreleased]` with Keep a Changelog syntax
-- [ ] Zero secrets, unmasked PII, or credentials committed (Vault compliant)
-- [ ] No floating-point math introduced into financial ledgers
+## 4. Mandatory 6-Core Live Documents Synchronization Checklist
+- [ ] **Product Requirements (`prd.md` / `wiki/prd.md`)**: Updated if new capabilities, workflows, personas, or acceptance criteria are introduced.
+- [ ] **Project Architecture (`architecture.md` / `wiki/ARCHITECTURE.md`)**: Updated if service topology, API contracts (`/api/v1/`), or DB schemas evolved.
+- [ ] **Coding Rules (`rules.md` / `rules/AGENTS.md`)**: Invariants verified; updated if new edge-case rules, lint gates, or conventions were added.
+- [ ] **UI/UX Direction (`design.md` / `rules/ui_ux_architecture_standards.md`)**: Updated if UI components, dark mode tokens, or responsive layouts were modified.
+- [ ] **Tasks & Progress (`tasks.md` / `wiki/TASK_BOARD.md`)**: Current sprint tasks moved to Done; remaining task board backlog adjusted.
+- [ ] **Project Context (`memory.md` / `wiki/memory.md`)**: New ADRs, tech stack changes, or discovered anti-patterns logged.
+- [ ] Upstream Feature Spec (`wiki/features/FEAT-XXX.md`) and Implementation Plan (`wiki/plans/PLAN-XXX.md`) phase status updated.
+- [ ] All defects logged in `wiki/defects/` are marked Remediated.
+- [ ] `CHANGELOG.md` updated under `[Unreleased]` with Keep a Changelog syntax.
+- [ ] Zero secrets, unmasked PII, or credentials committed (Vault compliant).
+- [ ] No floating-point math introduced into financial ledgers.
 
 ---
 

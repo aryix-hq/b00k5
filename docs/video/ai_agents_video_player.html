@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI-Agents: The Sovereign Factory (Video Presentation)</title>
+  <style>
+    :root {
+      --bg-dark: #070A0F;
+      --card-bg: rgba(15, 23, 42, 0.75);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --accent-cyan: #38BDF8;
+      --accent-emerald: #34D399;
+      --accent-purple: #A855F7;
+      --accent-amber: #FBBF24;
+      --accent-red: #F87171;
+      --text-main: #F8FAFC;
+      --text-muted: #94A3B8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    body {
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow: hidden;
+    }
+
+    #video-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 1280px;
+      aspect-ratio: 16 / 9;
+      background: #030712;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.9), 0 0 40px rgba(56, 189, 248, 0.15);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    canvas#viewport {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Overlay HUD */
+    .hud-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 24px;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .badge-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--card-border);
+      padding: 6px 14px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--accent-cyan);
+      backdrop-filter: blur(8px);
+    }
+
+    .badge-live::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      background: var(--accent-emerald);
+      border-radius: 50%;
+      box-shadow: 0 0 8px var(--accent-emerald);
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    .chapter-indicator {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.7);
+      padding: 6px 14px;
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--card-border);
+    }
+
+    /* Subtitles / Captions Box */
+    .caption-container {
+      margin: 0 auto;
+      max-width: 85%;
+      background: rgba(3, 7, 18, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 14px 24px;
+      border-radius: 10px;
+      text-align: center;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7);
+      margin-bottom: 48px;
+      transition: all 0.25s ease;
+    }
+
+    .caption-text {
+      font-size: 18px;
+      line-height: 1.5;
+      font-weight: 500;
+      color: #FFFFFF;
+      letter-spacing: 0.01em;
+    }
+
+    .caption-highlight {
+      color: var(--accent-cyan);
+      font-weight: 700;
+    }
+
+    /* Player Controls Bar */
+    .controls-layer {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      z-index: 10;
+      background: linear-gradient(to top, rgba(3, 7, 18, 0.95), rgba(3, 7, 18, 0.4) 70%, transparent);
+      padding: 12px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Progress bar */
+    .scrubber-container {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: height 0.15s ease;
+    }
+
+    .scrubber-container:hover {
+      height: 9px;
+    }
+
+    .scrubber-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
+      border-radius: 4px;
+      transition: width 0.05s linear;
+    }
+
+    .control-buttons-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .left-controls, .right-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .ctrl-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent-cyan);
+      color: #FFFFFF;
+    }
+
+    .ctrl-btn.active {
+      background: var(--accent-cyan);
+      color: #030712;
+      border-color: var(--accent-cyan);
+    }
+
+    .time-display {
+      font-family: monospace;
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-left: 8px;
+    }
+
+    /* Chapter Pills Bar */
+    .chapter-pills-bar {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .chapter-pill {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-muted);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .chapter-pill:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: var(--text-main);
+    }
+
+    .chapter-pill.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="video-wrapper">
+    <!-- Visual Canvas Layer -->
+    <canvas id="viewport" width="1920" height="1080"></canvas>
+
+    <!-- Overlay HUD -->
+    <div class="hud-layer">
+      <div class="top-bar">
+        <div class="badge-live">Sovereign Architecture Video</div>
+        <div class="chapter-indicator" id="chapter-title-hud">Chapter 1: The Collapse of Vibe Coding</div>
+      </div>
+
+      <!-- Closed Captions -->
+      <div class="caption-container">
+        <div class="caption-text" id="caption-body">Click Play to start the presentation.</div>
+      </div>
+    </div>
+
+    <!-- Controls Layer -->
+    <div class="controls-layer">
+      <div class="scrubber-container" id="scrubber-track">
+        <div class="scrubber-fill" id="scrubber-fill"></div>
+      </div>
+
+      <div class="control-buttons-row">
+        <div class="left-controls">
+          <button class="ctrl-btn" id="play-pause-btn">▶ Play</button>
+          <button class="ctrl-btn" id="prev-btn">⏮ Prev</button>
+          <button class="ctrl-btn" id="next-btn">Next ⏭</button>
+          <span class="time-display" id="time-display">00:00 / 03:45</span>
+        </div>
+
+        <div class="right-controls">
+          <button class="ctrl-btn active" id="voice-toggle-btn">🔊 Voiceover: ON</button>
+          <button class="ctrl-btn" id="speed-btn">1.0x Speed</button>
+          <button class="ctrl-btn" id="fullscreen-btn">⛶ Fullscreen</button>
+        </div>
+      </div>
+
+      <div class="chapter-pills-bar" id="chapter-pills-container">
+        <!-- Rendered via JS -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CHAPTER TIMELINE & SCENE DEFINITION
+    // =========================================================================
+    const CHAPTERS = [
+      {
+        id: 1,
+        title: "1. The Collapse of Vibe Coding",
+        start: 0,
+        end: 25,
+        script: "Over the last year, software engineering was promised an AI revolution. Instead, we got 'vibe coding'—untested prompts, runaway cloud token bills, and code that looks convincing until it crashes in production. Today, we change the rules.",
+        drawScene: drawScene1
+      },
+      {
+        id: 2,
+        title: "2. The Sovereign AI Operating System",
+        start: 25,
+        end: 50,
+        script: "Meet ai-agents: an entire autonomous software engineering company in a single repository. Powered by 53 specialized agent roles, it operates on a hybrid architecture. Routine coding, git operations, reviews, and tests run 100% locally on your machine at zero dollar cloud cost.",
+        drawScene: drawScene2
+      },
+      {
+        id: 3,
+        title: "3. The 4-Stage Lifecycle (Zero Random Coding)",
+        start: 50,
+        end: 80,
+        script: "In this system, zero random coding is permitted. Every feature strictly follows the 4-Stage Lifecycle: from deep research and competitor audits, to product specifications with mathematical RICE scoring, phased engineering plans, and verified zero-mock execution.",
+        drawScene: drawScene3
+      },
+      {
+        id: 4,
+        title: "4. The 20-Point Anti-Vibe Shield",
+        start: 80,
+        end: 110,
+        script: "Before any code can touch your repository, it must survive the 20-Point Anti-Vibe Shield. In less than fifty milliseconds, our static reviewer audits thirty-four deterministic rules—blocking SQL injections, unscoped queries, and enforcing an absolute ban on fictional dummy names.",
+        drawScene: drawScene4
+      },
+      {
+        id: 5,
+        title: "5. Ephemeral Staging Lifecycle",
+        start: 110,
+        end: 140,
+        script: "Rule five enforces our most critical safeguard: Mandatory Ephemeral Staging. Tests and seed data are strictly forbidden on production. Staging containers are spun up in isolation, verified against zero-mock test suites, and immediately destroyed—leaving zero orphaned ports or lingering test databases.",
+        drawScene: drawScene5
+      },
+      {
+        id: 6,
+        title: "6. Frontier Labs Capability Synthesis",
+        start: 140,
+        end: 175,
+        script: "We scanned the open-source architectures of xAI, NVIDIA, Google, Anthropic, and OpenAI, extracting their highest-signal primitives into zero-token local Python engines. From NVIDIA Colang guardrails blocking prompt injections in under five milliseconds, to xAI candidate heavy ranking and OpenAI typed agent handoffs.",
+        drawScene: drawScene6
+      },
+      {
+        id: 7,
+        title: "7. Creative & Enterprise Agency Suite",
+        start: 175,
+        end: 205,
+        script: "Beyond pure code, ai-agents operates as a creative studio and enterprise agency: zero-token local voice synthesis, programmatic timeline generation for Final Cut Pro and DaVinci Resolve, headless 3D diffusion in Blender, technical SEO, and double-entry statutory accounting compliance.",
+        drawScene: drawScene7
+      },
+      {
+        id: 8,
+        title: "8. The Future & Instant Downstream Propagation",
+        start: 205,
+        end: 225,
+        script: "And with a single command, every rule, guardrail, and deployment runbook propagates downstream to any project in your company. This is the future of autonomous software engineering: sovereign, mathematically verified, and unstoppable.",
+        drawScene: drawScene8
+      }
+    ];
+
+    const TOTAL_DURATION = 225; // 3m 45s
+
+    // =========================================================================
+    // STATE & TRANSPORT ENGINE
+    // =========================================================================
+    let isPlaying = false;
+    let currentTime = 0;
+    let playbackSpeed = 1.0;
+    let voiceoverEnabled = true;
+    let currentChapterIndex = 0;
+    let lastTimestamp = performance.now();
+    let currentUtterance = null;
+
+    const canvas = document.getElementById('viewport');
+    const ctx = canvas.getContext('2d');
+    const scrubberFill = document.getElementById('scrubber-fill');
+    const scrubberTrack = document.getElementById('scrubber-track');
+    const playPauseBtn = document.getElementById('play-pause-btn');
+    const timeDisplay = document.getElementById('time-display');
+    const captionBody = document.getElementById('caption-body');
+    const chapterTitleHud = document.getElementById('chapter-title-hud');
+    const voiceToggleBtn = document.getElementById('voice-toggle-btn');
+    const speedBtn = document.getElementById('speed-btn');
+    const fullscreenBtn = document.getElementById('fullscreen-btn');
+    const chapterPillsContainer = document.getElementById('chapter-pills-container');
+
+    // Web Audio Synthesizer for ambient music & sound effects
+    let audioCtx = null;
+    let synthDroneGain = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        // Create subtle 432Hz ambient drone
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        synthDroneGain = audioCtx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(108, audioCtx.currentTime); // low sub bass
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(400, audioCtx.currentTime);
+
+        synthDroneGain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+
+        osc.connect(filter);
+        filter.connect(synthDroneGain);
+        synthDroneGain.connect(audioCtx.destination);
+        osc.start();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playChime(freq = 587.33, dur = 0.4) {
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + dur);
+    }
+
+    // Speech Synthesis
+    function speakText(text) {
+      if (!voiceoverEnabled || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = playbackSpeed * 1.05;
+      utterance.pitch = 1.0;
+
+      // Try selecting high quality English voice
+      const voices = window.speechSynthesis.getVoices();
+      const preferred = voices.find(v => v.name.includes("Samantha") || v.name.includes("Daniel") || v.lang === "en-US");
+      if (preferred) utterance.voice = preferred;
+
+      currentUtterance = utterance;
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    // Render Chapter Pills
+    CHAPTERS.forEach((ch, idx) => {
+      const pill = document.createElement('div');
+      pill.className = `chapter-pill ${idx === 0 ? 'active' : ''}`;
+      pill.innerText = ch.title;
+      pill.onclick = () => seekToTime(ch.start);
+      chapterPillsContainer.appendChild(pill);
+    });
+
+    function updateChapterPills() {
+      const pills = chapterPillsContainer.children;
+      for (let i = 0; i < pills.length; i++) {
+        pills[i].classList.toggle('active', i === currentChapterIndex);
+      }
+    }
+
+    function seekToTime(t) {
+      currentTime = Math.max(0, Math.min(TOTAL_DURATION, t));
+      checkChapterTransition(true);
+    }
+
+    function checkChapterTransition(forceSpeech = false) {
+      const prevIdx = currentChapterIndex;
+      const newIdx = CHAPTERS.findIndex(c => currentTime >= c.start && currentTime < c.end);
+      if (newIdx !== -1 && (newIdx !== prevIdx || forceSpeech)) {
+        currentChapterIndex = newIdx;
+        const ch = CHAPTERS[newIdx];
+        chapterTitleHud.innerText = ch.title;
+        captionBody.innerText = ch.script;
+        updateChapterPills();
+        playChime(659.25, 0.5);
+        if (isPlaying) {
+          speakText(ch.script);
+        }
+      }
+    }
+
+    // Transport handlers
+    playPauseBtn.onclick = () => {
+      initAudio();
+      isPlaying = !isPlaying;
+      playPauseBtn.innerText = isPlaying ? "⏸ Pause" : "▶ Play";
+      if (isPlaying) {
+        lastTimestamp = performance.now();
+        const ch = CHAPTERS[currentChapterIndex];
+        speakText(ch.script);
+      } else {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      }
+    };
+
+    document.getElementById('next-btn').onclick = () => {
+      if (currentChapterIndex < CHAPTERS.length - 1) {
+        seekToTime(CHAPTERS[currentChapterIndex + 1].start);
+      }
+    };
+
+    document.getElementById('prev-btn').onclick = () => {
+      if (currentChapterIndex > 0) {
+        seekToTime(CHAPTERS[currentChapterIndex - 1].start);
+      }
+    };
+
+    voiceToggleBtn.onclick = () => {
+      voiceoverEnabled = !voiceoverEnabled;
+      voiceToggleBtn.innerText = voiceoverEnabled ? "🔊 Voiceover: ON" : "🔇 Voiceover: OFF";
+      voiceToggleBtn.classList.toggle('active', voiceoverEnabled);
+      if (!voiceoverEnabled && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      } else if (voiceoverEnabled && isPlaying) {
+        speakText(CHAPTERS[currentChapterIndex].script);
+      }
+    };
+
+    speedBtn.onclick = () => {
+      const speeds = [1.0, 1.25, 1.5, 2.0];
+      const curIdx = speeds.indexOf(playbackSpeed);
+      playbackSpeed = speeds[(curIdx + 1) % speeds.length];
+      speedBtn.innerText = `${playbackSpeed}x Speed`;
+    };
+
+    fullscreenBtn.onclick = () => {
+      const wrapper = document.getElementById('video-wrapper');
+      if (!document.fullscreenElement) {
+        wrapper.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
+
+    scrubberTrack.onclick = (e) => {
+      const rect = scrubberTrack.getBoundingClientRect();
+      const pos = (e.clientX - rect.left) / rect.width;
+      seekToTime(pos * TOTAL_DURATION);
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playPauseBtn.click();
+      } else if (e.code === 'ArrowRight') {
+        seekToTime(currentTime + 5);
+      } else if (e.code === 'ArrowLeft') {
+        seekToTime(currentTime - 5);
+      }
+    });
+
+    // =========================================================================
+    // VISUAL RENDER PIPELINE (1920x1080 CANVAS)
+    // =========================================================================
+    const particles = Array.from({ length: 90 }, () => ({
+      x: Math.random() * 1920,
+      y: Math.random() * 1080,
+      vx: (Math.random() - 0.5) * 0.4,
+      vy: (Math.random() - 0.5) * 0.4,
+      size: Math.random() * 2 + 1,
+      alpha: Math.random() * 0.6 + 0.2
+    }));
+
+    function drawBackground(t) {
+      // Dark space gradient
+      const grad = ctx.createLinearGradient(0, 0, 1920, 1080);
+      grad.addColorStop(0, '#06090E');
+      grad.addColorStop(0.5, '#0B0F19');
+      grad.addColorStop(1, '#05070B');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1920, 1080);
+
+      // Subtle tech coordinate grid
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < 1920; x += 120) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 1080);
+        ctx.stroke();
+      }
+      for (let y = 0; y < 1080; y += 120) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(1920, y);
+        ctx.stroke();
+      }
+
+      // Particles
+      particles.forEach(p => {
+        p.x = (p.x + p.vx + 1920) % 1920;
+        p.y = (p.y + p.vy + 1080) % 1080;
+        ctx.fillStyle = `rgba(56, 189, 248, ${p.alpha * 0.6})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Scene 1: The Collapse of Vibe Coding
+    function drawScene1(progress, t) {
+      // Warning Banner
+      ctx.fillStyle = '#EF4444';
+      ctx.font = '700 32px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('CRITICAL ALERT: VIBE CODING SYSTEMIC COLLAPSE', 960, 220);
+
+      // Giant Cash Burn Counter
+      const burnedDollars = Math.floor(progress * 1420 + 250);
+      ctx.fillStyle = '#F87171';
+      ctx.font = '800 110px system-ui';
+      ctx.fillText(`-$${burnedDollars}`, 960, 360);
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 24px system-ui';
+      ctx.fillText('Uncontrolled Cloud Token Cash Burn & Production Regressions', 960, 420);
+
+      // Terminal Box with failing tests
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(460, 480, 1000, 240, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '18px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#F87171';
+      ctx.fillText('✖ [FATAL] Database mutation without tenant scoping (BOLA / IDOR)', 500, 530);
+      ctx.fillText('✖ [FATAL] Placeholder names detected: Unverified Non-Domain Entities', 500, 570);
+      ctx.fillText('✖ [FATAL] Test suites executed directly against production DB (INV-ENV-01)', 500, 610);
+      ctx.fillStyle = '#FBBF24';
+      ctx.fillText('⚠ [WARN] Swallowed errors detected: 14 silent try/catch omissions', 500, 650);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('> Pre-push gate: PUSH REJECTED BY RULE 1 MANDATE', 500, 690);
+    }
+
+    // Scene 2: The Sovereign AI Operating System
+    function drawScene2(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('THE SOVEREIGN ENGINEERING ENGINE', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 64px system-ui';
+      ctx.fillText('53 Autonomous Domain Agents in a Box', 960, 260);
+
+      // Constellation Circle
+      const cx = 960, cy = 560, radius = 220;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const roles = ["Architect", "Fullstack", "QA", "CISO", "BugHunter", "DevOps", "Accountant", "Motion", "SEO", "Legal", "Statecraft", "Product"];
+      roles.forEach((r, idx) => {
+        const angle = (idx / roles.length) * Math.PI * 2 + (t * 0.05);
+        const x = cx + Math.cos(angle) * radius;
+        const y = cy + Math.sin(angle) * radius;
+
+        ctx.fillStyle = '#0F172A';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 40, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '600 13px system-ui';
+        ctx.fillText(r, x, y + 4);
+      });
+
+      // Center Hub
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 65, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#030712';
+      ctx.font = '800 18px monospace';
+      ctx.fillText('LOCAL CORE', cx, cy - 8);
+      ctx.font = '600 14px monospace';
+      ctx.fillText('$0 TOKENS', cx, cy + 16);
+    }
+
+    // Scene 3: The 4-Stage Lifecycle (Zero Random Coding)
+    function drawScene3(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#34D399';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('RULE 4 MANDATE: ZERO RANDOM CODING', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 58px system-ui';
+      ctx.fillText('The 4-Stage Engineering Lifecycle', 960, 250);
+
+      const stages = [
+        { num: "01", name: "Research Spike", doc: "wiki/research/RES-XXX", color: "#38BDF8" },
+        { num: "02", name: "Product Spec", doc: "RICE Scoring & Acceptance", color: "#34D399" },
+        { num: "03", name: "Planning Trio", doc: "Phased Invariant Milestones", color: "#A855F7" },
+        { num: "04", name: "Verified Execution", doc: "Zero-Mock TDD & EM Signoff", color: "#FBBF24" }
+      ];
+
+      const startX = 300, cardW = 300, spacing = 60;
+      stages.forEach((s, idx) => {
+        const x = startX + idx * (cardW + spacing);
+        const y = 420;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, cardW, 280, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = s.color;
+        ctx.font = '800 48px monospace';
+        ctx.fillText(s.num, x + cardW / 2, y + 70);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 22px system-ui';
+        ctx.fillText(s.name, x + cardW / 2, y + 130);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 15px system-ui';
+        ctx.fillText(s.doc, x + cardW / 2, y + 180);
+
+        // Active pulsing progress indicator
+        if (progress > idx * 0.25) {
+          ctx.fillStyle = s.color;
+          ctx.beginPath();
+          ctx.arc(x + cardW / 2, y + 230, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    // Scene 4: The 20-Point Anti-Vibe Shield
+    function drawScene4(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#A855F7';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('AUTOMATED CODE REVIEWER (<0.05s)', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 58px system-ui';
+      ctx.fillText('The 20-Point Anti-Vibe Shield', 960, 250);
+
+      // Terminal Box
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(360, 340, 1200, 420, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '20px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('$ python3 bin/local-code-reviewer.py --base main', 400, 390);
+
+      ctx.fillStyle = '#34D399';
+      ctx.fillText('✔ [INV-SEC-01] 100% Parameterized SQL Queries: PASSED', 400, 440);
+      ctx.fillText('✔ [INV-SEC-02] Mandatory Tenant ID Scoping: PASSED', 400, 480);
+      ctx.fillText('✔ [INV-06] Universal Dummy Name Ban (Sanitized to Aryix Systems): PASSED', 400, 520);
+      ctx.fillText('✔ [INV-TEST-01] Line-by-Line E2E Zero-Mock Test Gate: PASSED', 400, 560);
+      ctx.fillText('✔ [INV-SEO-01] Strict Schema.org Rich Results AST Validation: PASSED', 400, 600);
+      ctx.fillText('✔ [INV-AGENT-01] Typed Handoff Routines & DAG Acyclicity: PASSED', 400, 640);
+
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = '700 22px monospace';
+      ctx.fillText('Audit Result: 0 Blockers, 0 Warnings across 34 Invariants (0.042s)', 400, 710);
+    }
+
+    // Scene 5: Ephemeral Staging Lifecycle
+    function drawScene5(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('RULE 5 MANDATE: PROTECTED PRODUCTION', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 58px system-ui';
+      ctx.fillText('Mandatory Ephemeral Staging Lifecycle', 960, 250);
+
+      const steps = [
+        { label: "1. Start Container", icon: "🐳", status: "Isolated" },
+        { label: "2. Domain Seeds", icon: "🌱", status: "Authentic" },
+        { label: "3. Zero-Mock Tests", icon: "🧪", status: "100% Pass" },
+        { label: "4. Staging Cert", icon: "📜", status: "Signed" },
+        { label: "5. Destroy & Delete", icon: "💥", status: "0 Leak" }
+      ];
+
+      const startX = 260, stepW = 240, spacing = 50;
+      steps.forEach((st, idx) => {
+        const x = startX + idx * (stepW + spacing);
+        const y = 420;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = idx === 4 ? '#EF4444' : '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, stepW, 260, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '48px system-ui';
+        ctx.fillText(st.icon, x + stepW / 2, y + 80);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 20px system-ui';
+        ctx.fillText(st.label, x + stepW / 2, y + 140);
+
+        ctx.fillStyle = '#34D399';
+        ctx.font = '600 16px monospace';
+        ctx.fillText(st.status, x + stepW / 2, y + 190);
+      });
+    }
+
+    // Scene 6: Frontier Labs Capability Synthesis
+    function drawScene6(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('MULTI-LAB ARCHITECTURAL SYNTHESIS', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 58px system-ui';
+      ctx.fillText('Extracting The Best From The Best', 960, 250);
+
+      const labs = [
+        { org: "NVIDIA", gem: "NeMo Colang Guardrails", stat: "<5ms Latency", color: "#76B900" },
+        { org: "xAI", gem: "Heavy Ranker & Dedup Filters", stat: "BM25 + Decay", color: "#FFFFFF" },
+        { org: "OpenAI", gem: "Fast BPE Tokenizer & Handoffs", stat: "cl100k Offline", color: "#10A37F" },
+        { org: "Anthropic", gem: "1024-Token Cache Optimizer", stat: ">90% Savings", color: "#D97706" },
+        { org: "Google", gem: "Mutation Fuzzer & EGM 5-Pass", stat: "100% Kill Rate", color: "#4285F4" }
+      ];
+
+      const startX = 220, boxW = 280, gap = 20;
+      labs.forEach((l, idx) => {
+        const x = startX + idx * (boxW + gap);
+        const y = 380;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, boxW, 300, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = l.color;
+        ctx.font = '800 32px system-ui';
+        ctx.fillText(l.org, x + boxW / 2, y + 70);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 18px system-ui';
+        ctx.fillText(l.gem, x + boxW / 2, y + 140);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 16px monospace';
+        ctx.fillText(l.stat, x + boxW / 2, y + 210);
+
+        ctx.fillStyle = '#34D399';
+        ctx.font = '700 14px monospace';
+        ctx.fillText('✔ Certified Working Engine', x + boxW / 2, y + 250);
+      });
+    }
+
+    // Scene 7: Creative Multimedia & Enterprise Agency Suite
+    function drawScene7(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#34D399';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('FULL-SPECTRUM ENTERPRISE ARSENAL', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 58px system-ui';
+      ctx.fillText('Beyond Pure Code: Studio & Agency', 960, 250);
+
+      const items = [
+        { title: "Voice Synthesis (TTS)", desc: "Kokoro-82M & IndicTTS ($0 Tokens)", icon: "🎙️" },
+        { title: "Professional NLE Video", desc: "Final Cut Pro (FCPXML) & DaVinci Resolve", icon: "🎬" },
+        { title: "Headless 3D & Diffusion", desc: "Blender bpy & ComfyUI Latents", icon: "🧊" },
+        { title: "Agentic Web & SEO", desc: "/llms.txt & Schema.org Rich Results", icon: "🌐" },
+        { title: "Statutory Accounting", desc: "CA Double-Entry & Indian GST Rules", icon: "⚖️" },
+        { title: "Statecraft & Strategy", desc: "Arthashastra & Defensive Power Dynamics", icon: "♟️" }
+      ];
+
+      items.forEach((item, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const x = 360 + col * 420;
+        const y = 360 + row * 180;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(x, y, 380, 140, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '36px system-ui';
+        ctx.textAlign = 'left';
+        ctx.fillText(item.icon, x + 24, y + 70);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 20px system-ui';
+        ctx.fillText(item.title, x + 85, y + 55);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 14px system-ui';
+        ctx.fillText(item.desc, x + 85, y + 85);
+      });
+    }
+
+    // Scene 8: The Future & Instant Downstream Propagation
+    function drawScene8(progress, t) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = '700 28px monospace';
+      ctx.fillText('ONE COMMAND TO STANDARDIZE THEM ALL', 960, 180);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 64px system-ui';
+      ctx.fillText('./bin/ai-agents propagate <DIR>', 960, 260);
+
+      // Central Hero Shield
+      const cx = 960, cy = 540;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(cx - 300, cy - 140, 600, 280, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#34D399';
+      ctx.font = '800 36px monospace';
+      ctx.fillText('ARYIX AI-AGENTS', cx, cy - 40);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '600 20px system-ui';
+      ctx.fillText('The Sovereign Autonomous Software Factory', cx, cy + 15);
+
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = '700 16px monospace';
+      ctx.fillText('53 Agents • 88 Verified Actions • $0 Cloud Tokens', cx, cy + 65);
+    }
+
+    // =========================================================================
+    // MAIN ANIMATION LOOP
+    // =========================================================================
+    function render(timestamp) {
+      const delta = (timestamp - lastTimestamp) / 1000;
+      lastTimestamp = timestamp;
+
+      if (isPlaying) {
+        currentTime += delta * playbackSpeed;
+        if (currentTime >= TOTAL_DURATION) {
+          currentTime = TOTAL_DURATION;
+          isPlaying = false;
+          playPauseBtn.innerText = "▶ Replay";
+        }
+        checkChapterTransition();
+      }
+
+      // Update UI elements
+      const progressPercent = (currentTime / TOTAL_DURATION) * 100;
+      scrubberFill.style.width = `${progressPercent}%`;
+      timeDisplay.innerText = `${formatTime(currentTime)} / ${formatTime(TOTAL_DURATION)}`;
+
+      // Clear & Draw
+      ctx.clearRect(0, 0, 1920, 1080);
+      drawBackground(currentTime);
+
+      const ch = CHAPTERS[currentChapterIndex];
+      if (ch) {
+        const sceneDuration = ch.end - ch.start;
+        const sceneProgress = Math.max(0, Math.min(1, (currentTime - ch.start) / sceneDuration));
+        ch.drawScene(sceneProgress, currentTime);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>

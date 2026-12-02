@@ -270,6 +270,11 @@ def get_fy_date_bounds(fy_str: str) -> Tuple[date, date]:
     return date(start_year, 4, 1), date(start_year + 1, 3, 31)
 
 
+# Backward-compatible aliases for period_close_engine and payroll_service callers
+get_indian_fiscal_year = get_financial_year
+get_fy_date_range = get_fy_date_bounds
+
+
 def is_date_in_fy(tx_date: date, fy_str: str) -> bool:
     """
     Checks if a given date falls within the financial year bounds.

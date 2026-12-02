@@ -360,7 +360,7 @@ async def test_regression_05_auditor_dossier_fy_isolation(db_session: AsyncSessi
     # Check manifest text
     manifest = zf.read("AUDIT_AUTHENTICITY_MANIFEST_SHA256.txt").decode("utf-8")
     assert "FINANCIAL YEAR: 2025-26" in manifest
-    assert "PERIOD COVERED: 2025-04-01 to 2026-03-31" in manifest
+    assert "PERIOD COVERED: 01/04/2025 to 31/03/2026" in manifest
 
     # Assert FY 2026-27 document is NEVER inside the FY 2025-26 dossier
     assert not any("aoc4_2026" in f.lower() for f in file_list), "FY 2026-27 filing leaked into FY 2025-26 dossier!"

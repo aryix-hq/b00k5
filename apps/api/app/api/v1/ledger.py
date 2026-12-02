@@ -383,7 +383,7 @@ async def run_year_end_close(
     statutory_profile[f"closed_until_{fy}"] = end_date.isoformat()
     tenant.statutory_profile = statutory_profile
     from app.models.ledger import FiscalYear
-    fy_row = (await db.execute(select(FiscalYear).where(FiscalYear.tenant_id == tenant.id, FiscalYear.name == fy))).scalar_one_or_none()
+    fy_row = (await db.execute(select(FiscalYear).where(FiscalYear.tenant_id == tenant.id, FiscalYear.label.in_([fy, f"{end_year - 1}-{end_year}"])))).scalar_one_or_none()
     if fy_row:
         fy_row.is_closed = True
     await db.commit()

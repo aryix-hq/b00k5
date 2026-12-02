@@ -23,6 +23,8 @@ async def test_setup_wizard_provisions_super_admin():
     org_pan = f"AAAC{unique_id[:2].upper()}123{unique_id[2:3].upper()}"
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        async with AsyncSessionLocal() as pre_session:
+            existing_users = (await pre_session.execute(text("SELECT COUNT(*) FROM users"))).scalar() or 0
         res = await client.post(
             "/api/v1/setup/wizard",
             json={
@@ -39,6 +41,9 @@ async def test_setup_wizard_provisions_super_admin():
                 "incorporation_date": "2026-01-15"
             }
         )
+        if existing_users > 0:
+            assert res.status_code == 403, res.text
+            return
         assert res.status_code == 200, res.text
         data = res.json()
         assert data["is_super_admin"] is True

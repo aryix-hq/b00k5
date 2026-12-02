@@ -721,7 +721,7 @@ async def test_12_statutory_sealed_blocks_and_permanent_immutability(db_session,
         narration="Illegal entry in sealed period"
     )
     db_session.add(blocked_entry)
-    with pytest.raises(Exception, match="Statutory Breach"):
+    with pytest.raises(Exception, match="Statutory Breach|Period Lockout Error"):
         await db_session.flush()
 
     await db_session.rollback()

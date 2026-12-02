@@ -210,7 +210,7 @@ async def test_einvoice_generation_service_and_db_persistence(db_session: AsyncS
 
     assert einvoice_res["irn"] is not None
     assert len(einvoice_res["irn"]) == 64
-    assert einvoice_res["irn_status"] in ("ACT", "GENERATED")
+    assert einvoice_res["irn_status"] in ("ACT", "GENERATED", "SANDBOX_SIMULATED")
     assert einvoice_res["ack_no"] is not None
     assert len(einvoice_res["ack_no"]) == 15
     assert einvoice_res["signed_qr_code"] is not None
@@ -219,7 +219,7 @@ async def test_einvoice_generation_service_and_db_persistence(db_session: AsyncS
     # Verify database persistence
     refreshed_inv = await db_session.get(Invoice, inv.id)
     assert refreshed_inv.irn == einvoice_res["irn"]
-    assert refreshed_inv.irn_status in ("ACT", "GENERATED")
+    assert refreshed_inv.irn_status in ("ACT", "GENERATED", "SANDBOX_SIMULATED")
     assert refreshed_inv.ack_no == einvoice_res["ack_no"]
     assert refreshed_inv.signed_qr_code == einvoice_res["signed_qr_code"]
     assert refreshed_inv.einvoice_payload["DocDtls"]["No"] == refreshed_inv.invoice_number

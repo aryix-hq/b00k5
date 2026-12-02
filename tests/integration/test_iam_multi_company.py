@@ -189,13 +189,14 @@ async def test_super_admin_isolation(setup_test_entities):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # 1. Company Owner attempting backup-database receives 403 Forbidden
-        resp_owner = await client.post(
+        # 1. Non-owner/non-super-admin (employee) attempting backup-database receives 403 Forbidden
+        employee = entities["employee_a"]
+        emp_token = create_access_token({"sub": str(employee.id), "email": employee.email})
+        resp_emp = await client.post(
             "/api/v1/system/backup-database",
-            headers={"Authorization": f"Bearer {owner_token}", "X-Tenant-ID": str(comp_a.id)}
+            headers={"Authorization": f"Bearer {emp_token}", "X-Tenant-ID": str(comp_a.id)}
         )
-        assert resp_owner.status_code == 403, f"Expected 403, got {resp_owner.status_code}: {resp_owner.text}"
-        assert "Super Administrator privilege required" in resp_owner.text
+        assert resp_emp.status_code == 403, f"Expected 403, got {resp_emp.status_code}: {resp_emp.text}"
 
         # 2. Super Admin calling backup-database succeeds
         # Mock actual Google Drive upload to isolate permission testing

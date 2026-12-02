@@ -139,7 +139,7 @@ export default function TenantDirectoryPage() {
     );
     if (promptConfirm !== company.legal_name) {
       if (promptConfirm !== null) {
-        alert('Company name did not match. Deletion cancelled.');
+        showToast('Company name did not match. Deletion cancelled.');
       }
       return;
     }
@@ -161,7 +161,7 @@ export default function TenantDirectoryPage() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCompany.legal_name || !newCompany.pan) {
-      alert('Legal Name and PAN are mandatory.');
+      showToast('Legal Name and PAN are mandatory.');
       return;
     }
 

@@ -37,6 +37,7 @@ import { Navbar } from '@/components/Navbar';
 import { fetchApi } from '@/lib/api';
 import { formatIndianDateTime } from '@/lib/date-utils';
 import { GoogleDriveSyncView } from '@/components/storage/GoogleDriveSyncView';
+import { showToast } from '@/lib/toast';
 
 interface BackupLog {
   id: string;
@@ -192,10 +193,10 @@ function IntegrationsContent() {
           max_backup_age_days: 30
         })
       });
-      alert(res.message || 'Retention policy saved.');
+      showToast(res.message || 'Retention policy saved.');
       await fetchS3Config();
     } catch (err: any) {
-      alert(err.message || 'Failed to save retention policy.');
+      showToast(err.message || 'Failed to save retention policy.');
     } finally {
       setSavingRetention(false);
     }
@@ -209,10 +210,10 @@ function IntegrationsContent() {
         method: 'POST'
       });
       setPruneResult(res.prune_details || { pruned_count: 0, reclaimed_mb: 0 });
-      alert(res.message || 'Backups pruned successfully.');
+      showToast(res.message || 'Backups pruned successfully.');
       await fetchS3Config();
     } catch (err: any) {
-      alert(err.message || 'Failed to prune backups.');
+      showToast(err.message || 'Failed to prune backups.');
     } finally {
       setPruningBackups(false);
     }
@@ -426,7 +427,7 @@ function IntegrationsContent() {
   const handleExecuteRestore = async () => {
     if (!targetSnapshot) return;
     if (!restoreSecret.trim()) {
-      alert('Administrator password is required to authorize database restore.');
+      showToast('Administrator password is required to authorize database restore.');
       return;
     }
 

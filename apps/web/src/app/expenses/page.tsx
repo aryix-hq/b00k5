@@ -31,8 +31,9 @@ import {
   Lock,
   FileCheck
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 import { BatchDropzone } from '@/components/upload/BatchDropzone';
+import { showToast } from '@/lib/toast';
 
 const STANDARD_EXPENSE_CATEGORIES = [
   '[4010] Cloud Infrastructure & Hosting (AWS/GCP)',
@@ -264,7 +265,7 @@ export default function ExpensesHubPage() {
       const tenantId = typeof window !== 'undefined' ? (localStorage.getItem('b00k5_active_tenant_id') || localStorage.getItem('b00k5_tenant_id')) : null;
       const normFY = normalizeFY(selectedFY);
       const fyQuery = normFY !== 'all' ? `?fy=${encodeURIComponent(normFY)}` : '';
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/export-auditor-package${fyQuery}`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/export-auditor-package${fyQuery}`, {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(tenantId ? { 'X-Tenant-ID': tenantId } : {})
@@ -302,7 +303,7 @@ export default function ExpensesHubPage() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/${expenseId}/receipt`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/${expenseId}/receipt`, {
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -355,14 +356,14 @@ export default function ExpensesHubPage() {
     e.preventDefault();
     if (!editExpense) return;
     if (!editReason.trim()) {
-      alert('Statutory Rule 3 requires an explanation/reason for modifying an accounting record.');
+      showToast('Statutory Rule 3 requires an explanation/reason for modifying an accounting record.');
       return;
     }
     setSubmittingEdit(true);
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/${editExpense.id}`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/${editExpense.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -399,7 +400,7 @@ export default function ExpensesHubPage() {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/${strikeOffItem.id}?reason=${encodeURIComponent(strikeOffReason)}`,
+        `${getApiBase()}/api/v1/expenses/${strikeOffItem.id}?reason=${encodeURIComponent(strikeOffReason)}`,
         {
           method: 'DELETE',
           headers: {
@@ -429,7 +430,7 @@ export default function ExpensesHubPage() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/settle-reimbursement`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/settle-reimbursement`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -516,7 +517,7 @@ export default function ExpensesHubPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/dpt3-declaration`, {
+      const res = await fetch(`${getApiBase()}/api/v1/compliance/dpt3-declaration`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -528,8 +529,8 @@ export default function ExpensesHubPage() {
 
       if (res.ok) {
         const data = await res.json();
-        alert(`Success: ${data.message}\nVault Record ID: ${data.document_vault_id}`);
-        const dlRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/download-document/DPT3_DEC`, {
+        showToast(`Success: ${data.message}\nVault Record ID: ${data.document_vault_id}`);
+        const dlRes = await fetch(`${getApiBase()}/api/v1/compliance/download-document/DPT3_DEC`, {
           credentials: 'include',
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
@@ -540,10 +541,10 @@ export default function ExpensesHubPage() {
         loadData();
       } else {
         const err = await res.json().catch(() => null);
-        alert(err?.detail || 'Failed to generate DPT-3 declaration');
+        showToast(err?.detail || 'Failed to generate DPT-3 declaration');
       }
     } catch (e: any) {
-      alert(e.message || 'Error generating declaration');
+      showToast(e.message || 'Error generating declaration');
     } finally {
       setDpt3Generating(false);
     }
@@ -998,7 +999,7 @@ export default function ExpensesHubPage() {
                                     <FileCheck className="w-3 h-3 text-emerald-400" /> Original Bill Attached
                                   </span>
                                   <a
-                                    href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/${item.id}/receipt`}
+                                    href={`${getApiBase()}/api/v1/expenses/${item.id}/receipt`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-400 hover:text-sky-300 bg-sky-950/60 hover:bg-sky-900/60 border border-sky-800/60 rounded px-1.5 py-0.5 transition"

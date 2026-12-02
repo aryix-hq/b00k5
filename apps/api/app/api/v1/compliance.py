@@ -135,6 +135,8 @@ async def get_tenant_director_roster(
 
 @router.get("/meetings")
 async def list_corporate_meetings(
+    limit: int = 100,
+    offset: int = 0,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
@@ -145,6 +147,8 @@ async def list_corporate_meetings(
         select(CorporateMeeting)
         .where(CorporateMeeting.tenant_id == tenant.id)
         .order_by(CorporateMeeting.meeting_date.desc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     res = await db.execute(stmt)
     meetings = res.scalars().all()
@@ -269,6 +273,13 @@ async def get_compliance_dashboard(
         for d in vault_docs
     )
 
+    has_llp11 = any("form 11" in name or "llp_11" in name or "llp-11" in name for name in uploaded_doc_names) or any(
+        (d.metadata_json or {}).get("document_type") in ("llp_form_11", "form_11", "LLP_FORM_11") for d in vault_docs
+    )
+    has_llp8 = any("form 8" in name or "llp_8" in name or "llp-8" in name for name in uploaded_doc_names) or any(
+        (d.metadata_json or {}).get("document_type") in ("llp_form_8", "form_8", "LLP_FORM_8") for d in vault_docs
+    )
+
     events_updated = False
     new_recurring_events = []
 
@@ -334,7 +345,11 @@ async def get_compliance_dashboard(
                     fine_per_day_inr=Decimal("50.00"),
                     status="upcoming"
                 ))
-        elif ev.category == "llp_form_11" and ev.status == "completed" and ev.due_date.year <= curr_year:
+        elif ev.category == "llp_form_11" and (has_llp11 or ev.status == "completed") and ev.due_date.year <= curr_year:
+            if has_llp11 and ev.status != "completed":
+                ev.status = "completed"
+                ev.completed_at = datetime.utcnow()
+                events_updated = True
             next_due = date(curr_year + 1, 5, 30)
             if not any(e.category == "llp_form_11" and e.due_date == next_due for e in events) and not any(e.category == "llp_form_11" and e.due_date == next_due for e in new_recurring_events):
                 new_recurring_events.append(ComplianceEvent(
@@ -347,7 +362,11 @@ async def get_compliance_dashboard(
                     fine_per_day_inr=Decimal("100.00"),
                     status="upcoming"
                 ))
-        elif ev.category == "llp_form_8" and ev.status == "completed" and ev.due_date.year <= curr_year:
+        elif ev.category == "llp_form_8" and (has_llp8 or ev.status == "completed") and ev.due_date.year <= curr_year:
+            if has_llp8 and ev.status != "completed":
+                ev.status = "completed"
+                ev.completed_at = datetime.utcnow()
+                events_updated = True
             next_due = date(curr_year + 1, 10, 30)
             if not any(e.category == "llp_form_8" and e.due_date == next_due for e in events) and not any(e.category == "llp_form_8" and e.due_date == next_due for e in new_recurring_events):
                 new_recurring_events.append(ComplianceEvent(

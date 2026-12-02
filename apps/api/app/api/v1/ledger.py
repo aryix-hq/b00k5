@@ -71,10 +71,18 @@ async def create_audit_adjustment_entry(
 
 @router.get("/accounts", response_model=List[AccountResponse])
 async def list_accounts(
+    limit: int = 200,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(ChartOfAccounts).where(ChartOfAccounts.tenant_id == ctx.tenant.id).order_by(ChartOfAccounts.code)
+    stmt = (
+        select(ChartOfAccounts)
+        .where(ChartOfAccounts.tenant_id == ctx.tenant.id)
+        .order_by(ChartOfAccounts.code)
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
+    )
     res = await db.execute(stmt)
     return res.scalars().all()
 

@@ -67,7 +67,9 @@ class EInvoiceService:
         """
         Generates standard NIC / GSTN E-Invoice JSON Schema v1.03 payload.
         """
-        supplier_gstin = (tenant.gstin or "29AABCV1234F1Z5").strip().upper()
+        if not getattr(tenant, "gstin", None) or not str(tenant.gstin).strip():
+            raise ValueError("Tenant GSTIN must be configured before generating E-Invoice payload.")
+        supplier_gstin = str(tenant.gstin).strip().upper()
         buyer_gstin = (contact.gstin or "URP").strip().upper() # URP = Unregistered Person
 
         seller_profile = tenant.statutory_profile or {}
@@ -168,7 +170,10 @@ class EInvoiceService:
         if not invoice:
             raise ValueError(f"Invoice {invoice_id} not found for tenant {tenant_id}")
 
-        if invoice.irn and not override_existing and invoice.irn_status == "GENERATED":
+        if invoice.irn and not override_existing and invoice.irn_status in ("GENERATED", "SANDBOX_SIMULATED"):
+            fy_cached = calculate_indian_fy_ay(invoice.issue_date)
+            fy_cached_str = f"{fy_cached['fy_start_year']}-{str(fy_cached['fy_end_year'])[-2:]}"
+            doc_code_cached = "CRN" if invoice.type == "credit_note" else "DBN" if invoice.type == "debit_note" else "INV"
             return {
                 "invoice_id": str(invoice.id),
                 "invoice_number": invoice.invoice_number,
@@ -177,10 +182,12 @@ class EInvoiceService:
                 "ack_date": invoice.ack_date,
                 "signed_qr_code": invoice.signed_qr_code,
                 "irn_status": invoice.irn_status,
+                "is_simulation": invoice.irn_status == "SANDBOX_SIMULATED",
+                "irp_mode": "SANDBOX_LOCAL_PREVIEW",
                 "supplier_gstin": invoice.tenant.gstin,
                 "recipient_gstin": invoice.contact.gstin or "URP",
-                "document_type": "INV",
-                "fiscal_year": "2026-27",
+                "document_type": doc_code_cached,
+                "fiscal_year": fy_cached_str,
                 "grand_total": invoice.grand_total,
                 "einvoice_payload": invoice.einvoice_payload or {}
             }
@@ -194,7 +201,9 @@ class EInvoiceService:
 
         tenant = invoice.tenant
         contact = invoice.contact
-        supplier_gstin = (tenant.gstin or "29AABCV1234F1Z5").strip().upper()
+        if not getattr(tenant, "gstin", None) or not str(tenant.gstin).strip():
+            raise ValueError("Tenant GSTIN must be configured before generating E-Invoice payload.")
+        supplier_gstin = str(tenant.gstin).strip().upper()
         recipient_gstin = (contact.gstin or "URP").strip().upper()
 
         # Compute Fiscal Year
@@ -252,7 +261,7 @@ class EInvoiceService:
         invoice.ack_no = ack_no
         invoice.ack_date = ack_date
         invoice.signed_qr_code = signed_qr_payload
-        invoice.irn_status = "GENERATED"
+        invoice.irn_status = "SANDBOX_SIMULATED"
         invoice.einvoice_payload = nic_payload
 
         await session.flush()

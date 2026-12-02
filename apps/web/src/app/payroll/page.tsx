@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { fetchApi, fetchRawApi } from '@/lib/api';
 import { QuickPayFreelancerModal } from '@/components/payroll/QuickPayFreelancerModal';
+import { showToast } from '@/lib/toast';
 
 interface Employee {
   id: string;
@@ -426,7 +427,7 @@ export default function PayrollPage() {
 
   const openStrikeOffModal = (payment: ContractorPayment) => {
     if (payment.status === 'reconciled') {
-      alert(`Statutory Invariant: Contractor payment #${payment.payment_number} has already been reconciled with the bank statement. Money has physically cleared the bank account. Under CARO 2020 and double-entry rules, reconciled transactions cannot be struck off.`);
+      showToast(`Statutory Invariant: Contractor payment #${payment.payment_number} has already been reconciled with the bank statement. Money has physically cleared the bank account. Under CARO 2020 and double-entry rules, reconciled transactions cannot be struck off.`);
       return;
     }
     setTargetPayment(payment);
@@ -639,7 +640,7 @@ export default function PayrollPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err: any) {
-      alert(err.message || 'Error downloading file');
+      showToast(err.message || 'Error downloading file');
     } finally {
       setDownloadingFile(null);
     }

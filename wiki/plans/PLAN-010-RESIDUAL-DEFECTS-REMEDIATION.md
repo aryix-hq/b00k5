@@ -14,9 +14,9 @@
 | Batch | Focus | Defect IDs | Lead | Target |
 | :---: | :--- | :--- | :---: | :--- |
 | **Batch 1** | **Global Period-Lock Guard & Security Tightening** | `RES-BIZ-01`, `RES-BIZ-02`, `RES-SEC-01`, `RES-SEC-02`, `RES-SEC-04`, `RES-SEC-05` | `@appsec`, `@architect` | `[COMPLETED]` |
-| **Batch 2** | **GST, Sec 192, E-Invoice & Schedule III Precision** | `RES-CMP-01`, `RES-CMP-02`, `RES-CMP-03`, `RES-CMP-04` | `@ca` | Sprint Next |
-| **Batch 3** | **N+1 Batching & Full Endpoint Pagination** | `RES-PERF-01`, `RES-PERF-02` | `@devops-sre` | Sprint Next |
-| **Batch 4** | **Frontend Ergonomics, Docs & Git History Scrub** | `RES-UX-01`, `RES-UX-02`, `RES-DOC-01`, `RES-SEC-03` | `@ui-ux`, `@documentation-manager` | Sprint Next +1 |
+| **Batch 2** | **GST, Sec 192, E-Invoice & Schedule III Precision** | `RES-CMP-01`, `RES-CMP-02`, `RES-CMP-03`, `RES-CMP-04` | `@ca` | `[COMPLETED]` |
+| **Batch 3** | **N+1 Batching & Full Endpoint Pagination** | `RES-PERF-01`, `RES-PERF-02` | `@devops-sre` | `[COMPLETED]` |
+| **Batch 4** | **Frontend Ergonomics, Docs & Git History Scrub** | `RES-UX-01`, `RES-UX-02`, `RES-DOC-01`, `RES-SEC-03` | `@ui-ux`, `@documentation-manager` | `[COMPLETED — excl. HITL git filter-repo]` |
 
 ---
 

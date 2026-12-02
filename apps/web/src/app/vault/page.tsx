@@ -25,8 +25,9 @@ import {
   Users,
   Loader2
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 import { formatIndianDate } from '@/lib/date-utils';
+import { showToast } from '@/lib/toast';
 
 const categories = [
   { id: 'all', label: 'All Vault Items' },
@@ -142,7 +143,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/smart-ingest${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${getApiBase()}/api/v1/vault/smart-ingest${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -196,7 +197,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download`;
+      const url = `${getApiBase()}/api/v1/vault/${docId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -213,7 +214,7 @@ export default function DocumentLockerPage() {
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
     } catch (err: any) {
-      alert(err.message || 'Error downloading document');
+      showToast(err.message || 'Error downloading document');
     } finally {
       setDownloadingDocId(null);
     }
@@ -227,7 +228,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download`;
+      const url = `${getApiBase()}/api/v1/vault/${docId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -238,7 +239,7 @@ export default function DocumentLockerPage() {
       const blobUrl = window.URL.createObjectURL(blob);
       window.open(blobUrl, '_blank');
     } catch (err: any) {
-      alert(err.message || 'Error opening document in tab');
+      showToast(err.message || 'Error opening document in tab');
     }
   };
 
@@ -255,7 +256,7 @@ export default function DocumentLockerPage() {
       const legalName = (typeof window !== 'undefined' ? localStorage.getItem('b00k5_legal_name') : 'Company') || 'Company';
       const cleanCompany = legalName.replace(/\s+/g, '_');
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/export-auditor-pack?fy=${encodeURIComponent(fy)}`, {
+      const res = await fetch(`${getApiBase()}/api/v1/vault/export-auditor-pack?fy=${encodeURIComponent(fy)}`, {
         headers
       });
       if (res.ok) {
@@ -269,10 +270,10 @@ export default function DocumentLockerPage() {
         a.remove();
         window.URL.revokeObjectURL(url);
       } else {
-        alert('Failed to generate auditor pack');
+        showToast('Failed to generate auditor pack');
       }
     } catch (e: any) {
-      alert(e.message || 'Error downloading auditor pack');
+      showToast(e.message || 'Error downloading auditor pack');
     } finally {
       setDownloadingPack(false);
     }

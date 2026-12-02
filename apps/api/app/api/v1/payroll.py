@@ -272,6 +272,8 @@ async def add_salary_structure(
 @router.get("/runs", response_model=List[PayrollRunResponse])
 async def list_payroll_runs(
     year: Optional[int] = None,
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -279,7 +281,7 @@ async def list_payroll_runs(
     query = select(PayrollRun).where(PayrollRun.tenant_id == ctx.tenant.id)
     if year:
         query = query.where(PayrollRun.year == year)
-    query = query.order_by(PayrollRun.year.desc(), PayrollRun.month.desc())
+    query = query.order_by(PayrollRun.year.desc(), PayrollRun.month.desc()).limit(min(max(limit, 1), 500)).offset(max(offset, 0))
     res = await db.execute(query)
     return res.scalars().all()
 
@@ -442,6 +444,8 @@ async def post_disbursement(
 
 @router.get("/my-payslips", response_model=List[PayslipResponse])
 async def get_my_payslips(
+    limit: int = 100,
+    offset: int = 0,
     current_user: User = Depends(get_current_user),
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
@@ -466,7 +470,7 @@ async def get_my_payslips(
             Payslip.employee_id == emp.id,
             Payslip.tenant_id == tenant.id
         )
-    ).order_by(Payslip.created_at.desc())
+    ).order_by(Payslip.created_at.desc()).limit(min(max(limit, 1), 500)).offset(max(offset, 0))
     slips = (await db.execute(stmt)).scalars().all()
     results = []
     for s in slips:
@@ -484,6 +488,8 @@ async def get_my_payslips(
 @router.get("/runs/{run_id}/payslips", response_model=List[PayslipResponse])
 async def list_payslips_for_run(
     run_id: uuid.UUID,
+    limit: int = 200,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -496,7 +502,7 @@ async def list_payslips_for_run(
             Payslip.payroll_run_id == run_id,
             Payslip.tenant_id == ctx.tenant.id
         )
-    ).order_by(Payslip.payslip_number.asc())
+    ).order_by(Payslip.payslip_number.asc()).limit(min(max(limit, 1), 500)).offset(max(offset, 0))
     slips = (await db.execute(stmt)).scalars().all()
     results = []
     for s in slips:
@@ -776,11 +782,16 @@ async def create_contractor(
 
 @router.get("/contractors", response_model=List[ContractorResponse])
 async def list_contractors(
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
     """List all contractors and professional freelancers for the active tenant."""
-    return await PayrollService.get_contractors(db, ctx.tenant.id)
+    items = await PayrollService.get_contractors(db, ctx.tenant.id)
+    safe_off = max(offset, 0)
+    safe_lim = min(max(limit, 1), 500)
+    return items[safe_off:safe_off + safe_lim]
 
 
 @router.get("/contractors/{contractor_id}", response_model=ContractorResponse)
@@ -858,11 +869,16 @@ async def get_yearbook_compensation_summary(
 @router.get("/contractor-payments", response_model=List[ContractorPaymentResponse])
 async def list_contractor_payments(
     contractor_id: Optional[uuid.UUID] = None,
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
     """List contractor payment records with TDS breakdowns."""
     payments = await PayrollService.get_contractor_payments(db, ctx.tenant.id, contractor_id)
+    safe_off = max(offset, 0)
+    safe_lim = min(max(limit, 1), 500)
+    payments = payments[safe_off:safe_off + safe_lim]
     results = []
     for p in payments:
         res = ContractorPaymentResponse.model_validate(p)

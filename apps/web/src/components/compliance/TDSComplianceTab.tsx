@@ -16,6 +16,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { fetchApi, fetchRawApi } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 interface TDSSummary {
   fiscal_year: string;
@@ -171,7 +172,7 @@ export function TDSComplianceTab() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err: any) {
-      alert(`Error exporting Form 26Q: ${err.message}`);
+      showToast(`Error exporting Form 26Q: ${err.message}`);
     } finally {
       setExporting26Q(false);
     }

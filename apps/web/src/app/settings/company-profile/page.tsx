@@ -19,6 +19,8 @@ import {
 import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
+import { getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 interface StatutoryDoc {
   code: string;
@@ -72,7 +74,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/statutory-documents-status`, { headers });
+      const res = await fetch(`${getApiBase()}/api/v1/compliance/statutory-documents-status`, { headers });
       if (res.ok) {
         const data = await res.json();
         if (data.documents) setStatutoryDocs(data.documents);
@@ -110,7 +112,7 @@ export default function CompanyProfileSettingsPage() {
         const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
         if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-        fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/company-profile`, {
+        fetch(`${getApiBase()}/api/v1/setup/company-profile`, {
           headers
         })
           .then(res => res.ok ? res.json() : null)
@@ -158,7 +160,7 @@ export default function CompanyProfileSettingsPage() {
     if (!file) return;
 
     if (file.size > 2 * 1024 * 1024) {
-      alert('Logo file size must be less than 2MB');
+      showToast('Logo file size must be less than 2MB');
       return;
     }
 
@@ -174,7 +176,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/upload-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${getApiBase()}/api/v1/setup/upload-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -190,10 +192,10 @@ export default function CompanyProfileSettingsPage() {
         setStatusMsg('Company logo uploaded and updated across all letterheads and invoices!');
       } else {
         const errJson = await res.json().catch(() => null);
-        alert(errJson?.detail || 'Failed to upload company logo');
+        showToast(errJson?.detail || 'Failed to upload company logo');
       }
     } catch (err: any) {
-      alert(err.message || 'Logo upload error');
+      showToast(err.message || 'Logo upload error');
     } finally {
       setLogoUploading(false);
     }
@@ -208,7 +210,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/remove-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${getApiBase()}/api/v1/setup/remove-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       await fetch(url, {
         method: 'DELETE',
         headers
@@ -250,7 +252,7 @@ export default function CompanyProfileSettingsPage() {
         bodyPayload.logo_url = logoPreview;
       }
 
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/update-company-profile`, {
+      await fetch(`${getApiBase()}/api/v1/compliance/update-company-profile`, {
         method: 'POST',
         headers,
         body: JSON.stringify(bodyPayload)
@@ -307,7 +309,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/smart-ingest`, {
+      const res = await fetch(`${getApiBase()}/api/v1/vault/smart-ingest`, {
         method: 'POST',
         headers,
         body: fd
@@ -318,10 +320,10 @@ export default function CompanyProfileSettingsPage() {
         setStatusMsg(`Successfully extracted data from ${file.name} and updated profile!`);
         loadStatutoryStatus();
       } else {
-        alert(data.detail?.message || data.detail || 'Failed to parse document');
+        showToast(data.detail?.message || data.detail || 'Failed to parse document');
       }
     } catch (e: any) {
-      alert(e.message || 'Upload error');
+      showToast(e.message || 'Upload error');
     } finally {
       setUploadingDoc(null);
     }
@@ -335,7 +337,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/generate-letterhead`, {
+      const res = await fetch(`${getApiBase()}/api/v1/compliance/generate-letterhead`, {
         method: 'POST',
         headers
       });
@@ -363,7 +365,7 @@ export default function CompanyProfileSettingsPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/download-document/${code}?allow_extract=${isExtract ? 'true' : 'false'}`, {
+      const res = await fetch(`${getApiBase()}/api/v1/compliance/download-document/${code}?allow_extract=${isExtract ? 'true' : 'false'}`, {
         headers
       });
 
@@ -384,11 +386,11 @@ export default function CompanyProfileSettingsPage() {
         a.remove();
       } else {
         const err = await res.json().catch(() => null);
-        alert(err?.detail || 'No authentic original document uploaded yet. Please upload the official certificate.');
+        showToast(err?.detail || 'No authentic original document uploaded yet. Please upload the official certificate.');
       }
     } catch (e: any) {
       console.error('Error downloading document:', e);
-      alert(e.message || 'Download error');
+      showToast(e.message || 'Download error');
     }
   };
 

@@ -257,18 +257,22 @@ async def get_gdrive_sync_dashboard(
     """
     is_configured = is_tenant_gdrive_configured(tenant)
 
-    # Query sync ledger records
-    stmt = select(CloudSyncLedger).where(CloudSyncLedger.tenant_id == tenant.id)
-    res = await db.execute(stmt)
-    records = res.scalars().all()
+    # Query sync ledger counts via SQL GROUP BY (RES-PERF-02: avoid loading all rows)
+    from sqlalchemy import func
+    from app.models.cloud_sync import CloudSyncLedger
+    from app.models.vault import DocumentVault
+    status_counts = dict((await db.execute(
+        select(CloudSyncLedger.status, func.count(CloudSyncLedger.id))
+        .where(CloudSyncLedger.tenant_id == tenant.id)
+        .group_by(CloudSyncLedger.status)
+    )).all())
+    total_synced = int(status_counts.get("synced", 0)) if is_configured else 0
+    pending_sync = int(status_counts.get("pending", 0)) + int(status_counts.get("queued", 0))
+    failed_sync = int(status_counts.get("failed", 0))
 
-    total_synced = sum(1 for r in records if r.status == 'synced') if is_configured else 0
-    pending_sync = sum(1 for r in records if r.status in ('pending', 'queued'))
-    failed_sync = sum(1 for r in records if r.status == 'failed')
-
-    # Also count vault documents
-    vault_stmt = select(DocumentVault).where(DocumentVault.tenant_id == tenant.id)
-    vault_docs = (await db.execute(vault_stmt)).scalars().all()
+    vault_count = (await db.execute(
+        select(func.count(DocumentVault.id)).where(DocumentVault.tenant_id == tenant.id)
+    )).scalar() or 0
 
     # Canonical hierarchy for current tenant
     from app.core.fiscal_year import get_financial_year
@@ -294,13 +298,20 @@ async def get_gdrive_sync_dashboard(
             "remote_storage_backend": "Not Configured (Upload Service Account JSON)",
             "tenant_id": str(tenant.id),
             "legal_name": tenant.legal_name,
-            "total_documents_in_vault": len(vault_docs),
+            "total_documents_in_vault": vault_count,
             "total_files_synced": 0,
             "pending_sync": 0,
             "failed_sync": 0,
             "canonical_hierarchy": hierarchy,
             "recent_syncs": []
         }
+
+    recent_records = (await db.execute(
+        select(CloudSyncLedger)
+        .where(CloudSyncLedger.tenant_id == tenant.id)
+        .order_by(CloudSyncLedger.created_at.desc())
+        .limit(10)
+    )).scalars().all()
 
     return {
         "status": "connected",
@@ -311,7 +322,7 @@ async def get_gdrive_sync_dashboard(
         "remote_storage_backend": "Google Drive API v3 (Multi-tenant hierarchy)",
         "tenant_id": str(tenant.id),
         "legal_name": tenant.legal_name,
-        "total_documents_in_vault": len(vault_docs),
+        "total_documents_in_vault": vault_count,
         "total_files_synced": total_synced,
         "pending_sync": pending_sync,
         "failed_sync": failed_sync,
@@ -325,7 +336,7 @@ async def get_gdrive_sync_dashboard(
                 "sha256": r.sha256_checksum,
                 "synced_at": r.synced_at.isoformat() if r.synced_at else r.created_at.isoformat()
             }
-            for r in records[:10]
+            for r in recent_records
         ]
     }
 

@@ -24,8 +24,9 @@ export default function CompliancePage() {
     try {
       const res = await fetchApi('/api/v1/compliance/dashboard');
       setDashboard(res);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      showToast(e?.message || 'Unable to load compliance obligations.', 'error');
     } finally {
       setLoading(false);
     }

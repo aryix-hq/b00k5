@@ -21,7 +21,8 @@ import {
   Hash,
   UploadCloud
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 interface IAMUser {
   membership_id: string;
@@ -71,7 +72,7 @@ export default function IAMPage() {
       fd.append('file', file);
       fd.append('doc_type', 'din_approval');
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/verify-document`, {
+      const res = await fetch(`${getApiBase()}/api/v1/setup/verify-document`, {
         method: 'POST',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: fd
@@ -82,13 +83,13 @@ export default function IAMPage() {
         if (ext.din) {
           setNewUser(prev => ({ ...prev, din: ext.din }));
         } else {
-          alert('No 8-digit DIN found in uploaded document.');
+          showToast('No 8-digit DIN found in uploaded document.');
         }
       } else {
-        alert('Could not verify DIN approval letter.');
+        showToast('Could not verify DIN approval letter.');
       }
     } catch (e: any) {
-      alert(e.message || 'Upload error');
+      showToast(e.message || 'Upload error');
     } finally {
       setUploadingDinDoc(false);
     }
@@ -178,7 +179,7 @@ export default function IAMPage() {
       });
       loadUsers();
     } catch (e: any) {
-      alert(e.message || 'Error revoking access');
+      showToast(e.message || 'Error revoking access');
     }
   };
 

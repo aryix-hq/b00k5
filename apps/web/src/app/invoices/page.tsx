@@ -35,7 +35,8 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import Link from 'next/link';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<any[]>([]);
@@ -297,7 +298,7 @@ export default function InvoicesPage() {
       setSelectedEInvoice(res);
       setShowEInvoiceModal(true);
     } catch (err: any) {
-      alert(err?.detail || err?.message || 'Failed to generate IRN');
+      showToast(err?.detail || err?.message || 'Failed to generate IRN');
     } finally {
       setGeneratingIrnInvId(null);
     }
@@ -333,7 +334,7 @@ export default function InvoicesPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/${invId}/download`;
+      const url = `${getApiBase()}/api/v1/invoices/${invId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -350,7 +351,7 @@ export default function InvoicesPage() {
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
     } catch (err: any) {
-      alert(err.message || 'Error downloading invoice PDF');
+      showToast(err.message || 'Error downloading invoice PDF');
     } finally {
       setDownloadingInvId(null);
     }
@@ -365,7 +366,7 @@ export default function InvoicesPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/export/gstr-1?year=${gstr1Year}&month=${gstr1Month}`;
+      const url = `${getApiBase()}/api/v1/invoices/export/gstr-1?year=${gstr1Year}&month=${gstr1Month}`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -384,7 +385,7 @@ export default function InvoicesPage() {
       window.URL.revokeObjectURL(blobUrl);
       setShowGstr1Modal(false);
     } catch (err: any) {
-      alert(err.message || 'Error exporting GSTR-1 JSON');
+      showToast(err.message || 'Error exporting GSTR-1 JSON');
     } finally {
       setExportingGstr1(false);
     }
@@ -392,7 +393,7 @@ export default function InvoicesPage() {
 
   const handleStrikeOffInvoice = async (invId: string, invNum: string, status?: string) => {
     if (status === 'paid' || status === 'reconciled') {
-      alert(`Statutory Invariant: Invoice ${invNum} is already marked as ${status.toUpperCase()}. Paid and reconciled invoices cannot be struck off. Under Section 34 of the CGST Act 2017, you must issue a formal Credit Note.`);
+      showToast(`Statutory Invariant: Invoice ${invNum} is already marked as ${status.toUpperCase()}. Paid and reconciled invoices cannot be struck off. Under Section 34 of the CGST Act 2017, you must issue a formal Credit Note.`);
       return;
     }
     if (!window.confirm(`Are you sure you want to strike off Invoice ${invNum}?\n\nThis will reverse the Double-Entry journal entries (Sales & Receivables) in your General Ledger and void the invoice.`)) {
@@ -405,7 +406,7 @@ export default function InvoicesPage() {
       setRzpBanner(`Invoice ${invNum} successfully struck off and reversed in ledger (${res.reversal_journal || 'Reversal JV posted'}).`);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to strike off invoice');
+      showToast(err.message || 'Failed to strike off invoice');
     }
   };
 
@@ -420,7 +421,7 @@ export default function InvoicesPage() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? (localStorage.getItem('b00k5_active_tenant_id') || localStorage.getItem('b00k5_tenant_id')) : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/${invoiceId}/pdf`, {
+      const res = await fetch(`${getApiBase()}/api/v1/invoices/${invoiceId}/pdf`, {
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -435,7 +436,7 @@ export default function InvoicesPage() {
       setRzpBanner(`Original tax invoice PDF "${file.name}" attached successfully!`);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Error attaching invoice PDF');
+      showToast(err.message || 'Error attaching invoice PDF');
     }
   };
 
@@ -469,13 +470,13 @@ export default function InvoicesPage() {
       setNewContactGstin('');
       setNewContactAddress('');
     } catch (e: any) {
-      alert(e.message || 'Failed to add customer');
+      showToast(e.message || 'Failed to add customer');
     }
   };
 
   const handleDeleteCustomer = async (c: any, invCount: number) => {
     if (invCount > 0) {
-      alert(`Cannot delete customer "${c.name}": ${invCount} tax invoice(s) are linked to this record.\n\nAccording to Companies Act Section 128 statutory rules, customer records with posted transactions must be preserved for audit trail immutability.`);
+      showToast(`Cannot delete customer "${c.name}": ${invCount} tax invoice(s) are linked to this record.\n\nAccording to Companies Act Section 128 statutory rules, customer records with posted transactions must be preserved for audit trail immutability.`);
       return;
     }
     if (!window.confirm(`Are you sure you want to delete customer "${c.name}"?\n\nThis will permanently remove the contact from your customer directory.`)) {
@@ -496,7 +497,7 @@ export default function InvoicesPage() {
       }
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to delete customer');
+      showToast(err.message || 'Failed to delete customer');
     }
   };
 
@@ -548,7 +549,7 @@ export default function InvoicesPage() {
       setEditingInvoice(null);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to update invoice');
+      showToast(err.message || 'Failed to update invoice');
     } finally {
       setEditSaving(false);
     }
@@ -557,7 +558,7 @@ export default function InvoicesPage() {
   const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isMandatoryDocsLocked) {
-      alert("Statutory Lock: Company Certificate of Incorporation (COI) and PAN must be uploaded in Statutory Vault before issuing invoices.");
+      showToast("Statutory Lock: Company Certificate of Incorporation (COI) and PAN must be uploaded in Statutory Vault before issuing invoices.");
       return;
     }
     try {
@@ -580,7 +581,7 @@ export default function InvoicesPage() {
       setShowModal(false);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to create invoice');
+      showToast(err.message || 'Failed to create invoice');
     }
   };
 
@@ -602,7 +603,7 @@ export default function InvoicesPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/import/parse`, {
+      const res = await fetch(`${getApiBase()}/api/v1/invoices/import/parse`, {
         method: 'POST',
         headers,
         body: fd
@@ -640,7 +641,7 @@ export default function InvoicesPage() {
         }
       }
     } catch (err: any) {
-      alert(err.message || 'Error parsing Razorpay invoice file');
+      showToast(err.message || 'Error parsing Razorpay invoice file');
     } finally {
       setRzpParsing(false);
     }
@@ -709,7 +710,7 @@ export default function InvoicesPage() {
         setRzpBanner(`Original invoice PDF attached to existing ledger Invoice ${rzpInvoiceNum}.`);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to import Razorpay invoice');
+      showToast(err.message || 'Failed to import Razorpay invoice');
     } finally {
       setRzpImporting(false);
     }

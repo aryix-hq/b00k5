@@ -55,6 +55,7 @@ class PayrollService:
             # 16,00,001 - 20,00,000: 20%
             # 20,00,001 - 24,00,000: 25%
             # Above 24,00,000: 30%
+            orig_taxable = taxable_income
             tax = Decimal("0.00")
             if taxable_income > Decimal("2400000.00"):
                 tax += (taxable_income - Decimal("2400000.00")) * Decimal("0.30")
@@ -74,8 +75,22 @@ class PayrollService:
             if taxable_income > Decimal("400000.00"):
                 tax += (taxable_income - Decimal("400000.00")) * Decimal("0.05")
 
+            # Section 87A Marginal Relief just above Rs 12,00,000
+            if orig_taxable > Decimal("1200000.00"):
+                tax = min(tax, orig_taxable - Decimal("1200000.00"))
+
+            # Surcharge tiers under Sec 115BAC (capped at 25%)
+            surcharge_rate = Decimal("0.00")
+            if orig_taxable > Decimal("20000000.00"):
+                surcharge_rate = Decimal("0.25")
+            elif orig_taxable > Decimal("10000000.00"):
+                surcharge_rate = Decimal("0.15")
+            elif orig_taxable > Decimal("5000000.00"):
+                surcharge_rate = Decimal("0.10")
+            tax_with_surcharge = tax * (Decimal("1.00") + surcharge_rate)
+
             # 4% Health & Education Cess
-            tax_with_cess = tax * Decimal("1.04")
+            tax_with_cess = tax_with_surcharge * Decimal("1.04")
             return round_curr(tax_with_cess)
 
         else:
@@ -288,27 +303,41 @@ class PayrollService:
         import calendar
         _, total_days = calendar.monthrange(run.year, run.month)
 
-        for emp in employees:
-            # Fetch active salary structure
-            struct_stmt = select(SalaryStructure).where(
-                and_(
-                    SalaryStructure.employee_id == emp.id,
-                    SalaryStructure.is_active == True
+        # RES-PERF-01: Batch-load active SalaryStructure and EmployeeTaxDeclaration for all employees
+        emp_ids = [emp.id for emp in employees]
+        structures_by_emp: Dict[uuid.UUID, SalaryStructure] = {}
+        tax_decl_by_emp: Dict[uuid.UUID, EmployeeTaxDeclaration] = {}
+        if emp_ids:
+            all_structs = (await session.execute(
+                select(SalaryStructure).where(
+                    and_(
+                        SalaryStructure.employee_id.in_(emp_ids),
+                        SalaryStructure.is_active == True,
+                    )
+                ).order_by(SalaryStructure.effective_from.desc())
+            )).scalars().all()
+            for st in all_structs:
+                if st.employee_id not in structures_by_emp:
+                    structures_by_emp[st.employee_id] = st
+
+            all_tax_decls = (await session.execute(
+                select(EmployeeTaxDeclaration).where(
+                    and_(
+                        EmployeeTaxDeclaration.employee_id.in_(emp_ids),
+                        EmployeeTaxDeclaration.fiscal_year == run.fiscal_year,
+                    )
                 )
-            ).order_by(SalaryStructure.effective_from.desc())
-            struct_res = await session.execute(struct_stmt)
-            structure = struct_res.scalars().first()
+            )).scalars().all()
+            for td in all_tax_decls:
+                if td.employee_id not in tax_decl_by_emp:
+                    tax_decl_by_emp[td.employee_id] = td
+
+        for emp in employees:
+            structure = structures_by_emp.get(emp.id)
             if not structure:
                 continue
 
-            # Fetch tax declaration if exists
-            tax_stmt = select(EmployeeTaxDeclaration).where(
-                and_(
-                    EmployeeTaxDeclaration.employee_id == emp.id,
-                    EmployeeTaxDeclaration.fiscal_year == run.fiscal_year
-                )
-            )
-            tax_decl = (await session.execute(tax_stmt)).scalars().first()
+            tax_decl = tax_decl_by_emp.get(emp.id)
 
             # Default full month (30/31 days) unless LOP specified
             paid_days = Decimal(str(total_days))

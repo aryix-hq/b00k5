@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Building2, Shield, User as UserIcon, Users, LogOut, Calendar, ChevronDown, Settings, Cloud, FolderLock, Check, AlertTriangle } from 'lucide-react';
 import { TenantSwitcher } from '@/components/navigation/TenantSwitcher';
+import { getApiBase } from '@/lib/api';
 
 export function Navbar() {
   const now = new Date();
@@ -36,7 +37,7 @@ export function Navbar() {
 
       // Fetch authentic user session & multi-tenant profile
       if (token) {
-        fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/auth/me`, {
+        fetch(`${getApiBase()}/api/v1/auth/me`, {
           headers: { Authorization: `Bearer ${token}` }
         })
           .then(res => res.ok ? res.json() : null)
@@ -111,7 +112,7 @@ export function Navbar() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       if (token) {
-        await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/auth/logout`, {
+        await fetch(`${getApiBase()}/api/v1/auth/logout`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` }
         });

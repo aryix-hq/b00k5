@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
 import { checkBridgeStatus, signHashViaBridge, BridgeStatus } from '@/lib/dsc-bridge';
+import { showToast } from '@/lib/toast';
 
 export default function DSCPage() {
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus | null>(null);
@@ -48,7 +49,7 @@ export default function DSCPage() {
   const handleExecuteSign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pin) {
-      alert('Please enter your USB Token PIN.');
+      showToast('Please enter your USB Token PIN.');
       return;
     }
     setIsSigning(true);

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Building2, ShieldCheck, Mail, MapPin, Hash, Phone } from 'lucide-react';
+import { getApiBase } from '@/lib/api';
 
 interface CompanyLetterheadProps {
   title?: string;
@@ -75,7 +76,7 @@ export function CompanyLetterhead({
 
       const token = localStorage.getItem('b00k5_token');
       if (token) {
-        fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/company-profile`, {
+        fetch(`${getApiBase()}/api/v1/setup/company-profile`, {
           headers: { Authorization: `Bearer ${token}` }
         })
           .then(res => res.ok ? res.json() : null)

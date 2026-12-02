@@ -48,11 +48,12 @@ import { DSCBridgeWidget } from '../../components/DSCBridgeWidget';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
 import { CompanyLetterhead } from '@/components/CompanyLetterhead';
-import { fetchApi, fetchRawApi } from '@/lib/api';
+import { fetchApi, fetchRawApi, getApiBase } from '@/lib/api';
 import { signHashViaBridge, checkBridgeStatus } from '../../lib/dsc-bridge';
 import { TDSComplianceTab } from '@/components/compliance/TDSComplianceTab';
 import { FixedAssetsTab } from '@/components/compliance/FixedAssetsTab';
 import { MCARegistersTab } from '@/components/compliance/MCARegistersTab';
+import { showToast } from '@/lib/toast';
 
 interface StatutoryEvent {
   id: string;
@@ -496,7 +497,7 @@ export default function GovernanceDashboardPage() {
       formData.append('file', gstr2bFile);
       formData.append('auto_update_eligible_itc', String(autoUpdateItc));
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/gstr2b/upload`, {
+      const res = await fetch(`${getApiBase()}/api/v1/compliance/gstr2b/upload`, {
         method: 'POST',
         headers: {
           ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
@@ -900,7 +901,7 @@ export default function GovernanceDashboardPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err: any) {
-      alert(`Failed to stream authentic document: ${err.message}`);
+      showToast(`Failed to stream authentic document: ${err.message}`);
     } finally {
       setStreamingKey(null);
     }
@@ -946,7 +947,7 @@ export default function GovernanceDashboardPage() {
 
       if (token) {
         try {
-          const genRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/generate-document?doc_type=${selectedTemplate === 'minutes' ? 'board_minutes' : 'board_notice'}`, {
+          const genRes = await fetch(`${getApiBase()}/api/v1/compliance/generate-document?doc_type=${selectedTemplate === 'minutes' ? 'board_minutes' : 'board_notice'}`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -996,7 +997,7 @@ export default function GovernanceDashboardPage() {
 
       try {
         if (token) {
-          await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/dsc/submit-signature`, {
+          await fetch(`${getApiBase()}/api/v1/dsc/submit-signature`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

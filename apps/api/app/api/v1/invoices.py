@@ -73,12 +73,15 @@ async def create_contact(
 @router.get("/contacts", response_model=List[ContactResponse])
 async def list_contacts(
     is_customer: Optional[bool] = None,
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Contact).where(Contact.tenant_id == ctx.tenant.id)
     if is_customer is not None:
         stmt = stmt.where(Contact.is_customer == is_customer)
+    stmt = stmt.limit(min(max(limit, 1), 500)).offset(max(offset, 0))
     res = await db.execute(stmt)
     return res.scalars().all()
 

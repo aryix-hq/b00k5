@@ -22,7 +22,7 @@ import {
   ExternalLink,
   BookOpen
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 import { AboutModal } from '@/components/AboutModal';
 
 export default function SettingsPage() {
@@ -52,7 +52,7 @@ export default function SettingsPage() {
         const token = localStorage.getItem('b00k5_token');
         if (!token) return;
 
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/company-profile`, {
+        const res = await fetch(`${getApiBase()}/api/v1/setup/company-profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
 
@@ -92,7 +92,7 @@ export default function SettingsPage() {
 
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/company-profile`, {
+      const res = await fetch(`${getApiBase()}/api/v1/setup/company-profile`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -137,7 +137,7 @@ export default function SettingsPage() {
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/upload-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${getApiBase()}/api/v1/setup/upload-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -171,14 +171,14 @@ export default function SettingsPage() {
 
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/smart-ingest`, {
+      const res = await fetch(`${getApiBase()}/api/v1/vault/smart-ingest`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd
       });
 
       if (res.ok) {
-        const resProf = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/company-profile`, {
+        const resProf = await fetch(`${getApiBase()}/api/v1/setup/company-profile`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (resProf.ok) {

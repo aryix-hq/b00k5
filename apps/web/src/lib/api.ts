@@ -60,7 +60,7 @@ export async function fetchRawApi(endpoint: string, options: RequestInit = {}): 
       const errJson = await response.json();
       errorDetail = errJson.detail || errorDetail;
     } catch (e) {
-      // not JSON
+      errorDetail = `${errorDetail} (${response.statusText || 'non-JSON response'})`;
     }
     if (response.status === 404 && errorDetail === 'Not Found') {
       errorDetail = `Endpoint not found: ${endpoint}`;

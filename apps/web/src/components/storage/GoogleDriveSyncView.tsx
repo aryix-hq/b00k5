@@ -16,7 +16,8 @@ import {
   Download,
   Copy
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 export function GoogleDriveSyncView() {
   const [dashboard, setDashboard] = useState<any>(null);
@@ -109,7 +110,7 @@ export function GoogleDriveSyncView() {
       setDownloadingArchive(true);
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/storage/gdrive-download-archive`, {
+      const res = await fetch(`${getApiBase()}/api/v1/storage/gdrive-download-archive`, {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(tenantId ? { 'X-Tenant-ID': tenantId } : {})
@@ -128,7 +129,7 @@ export function GoogleDriveSyncView() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err: any) {
-      alert(err.message || 'Error downloading archive');
+      showToast(err.message || 'Error downloading archive');
     } finally {
       setDownloadingArchive(false);
     }
@@ -271,7 +272,7 @@ export function GoogleDriveSyncView() {
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
       const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/storage/gdrive-upload`, {
+      const res = await fetch(`${getApiBase()}/api/v1/storage/gdrive-upload`, {
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

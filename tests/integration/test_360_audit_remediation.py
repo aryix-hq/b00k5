@@ -302,3 +302,27 @@ def test_res_biz01_global_journal_entry_period_lock_listener():
 
     with pytest.raises(PermissionError):
         _enforce_journal_entry_period_lock(mock_session, None, None)
+
+
+def test_res_cmp02_sec192_marginal_relief_and_surcharge():
+    """RES-CMP-02: Section 192 new_115bac must apply 87A marginal relief just above Rs 12L and surcharge > Rs 50L."""
+    # Gross = 12,85,000 -> std ded 75k -> taxable = 12,10,000 -> marginal relief caps tax before cess at 10,000 (+4% cess = 10,400)
+    tax_1210k = PayrollService.calculate_statutory_tds_192(Decimal("1285000.00"), regime="new_115bac")
+    assert tax_1210k == Decimal("10400.00")
+
+    # Gross = 60,75,000 -> taxable = 60,00,000 -> 10% surcharge applies
+    tax_60l = PayrollService.calculate_statutory_tds_192(Decimal("6075000.00"), regime="new_115bac")
+    assert tax_60l > Decimal("1600000.00")
+
+
+def test_res_cmp03_einvoice_rejects_missing_tenant_gstin():
+    """RES-CMP-03: build_nic_schema_v103 must raise ValueError when tenant.gstin is missing."""
+    tenant = SimpleNamespace(id=uuid.uuid4(), gstin=None, legal_name="Test Co", state_code="29")
+    contact = SimpleNamespace(name="Client", gstin="27AABCK5678G1Z2", state_code="27", billing_address="Mumbai")
+    invoice = SimpleNamespace(
+        invoice_number="INV-1", issue_date=date(2026, 6, 1), type="tax_invoice",
+        place_of_supply="27", is_reverse_charge=False, subtotal=Decimal("100"),
+        cgst_total=Decimal("0"), sgst_total=Decimal("0"), igst_total=Decimal("18"), grand_total=Decimal("118"),
+    )
+    with pytest.raises(ValueError, match="Tenant GSTIN"):
+        EInvoiceService.build_nic_schema_v103(invoice=invoice, tenant=tenant, contact=contact, items=[], irn="a" * 64)

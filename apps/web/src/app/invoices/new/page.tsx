@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
 import { InvoiceForm, InvoiceLineItem, isServiceHSN } from '@/components/invoices/InvoiceForm';
+import { getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 function NewInvoiceInner() {
   const router = useRouter();
@@ -108,7 +110,7 @@ function NewInvoiceInner() {
       try {
         const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;
         const tenantId = typeof window !== 'undefined' ? localStorage.getItem('b00k5_tenant_id') : null;
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/next-number?invoice_date=${invoiceDate}`, {
+        const res = await fetch(`${getApiBase()}/api/v1/invoices/next-number?invoice_date=${invoiceDate}`, {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
             ...(tenantId ? { 'X-Tenant-ID': tenantId } : {})
@@ -176,7 +178,7 @@ function NewInvoiceInner() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/scan-invoice`, {
+      const res = await fetch(`${getApiBase()}/api/v1/invoices/scan-invoice`, {
         method: 'POST',
         headers,
         body: fd
@@ -217,10 +219,10 @@ function NewInvoiceInner() {
           setDuplicateWarning(null);
         }
       } else {
-        alert(data.detail || 'Failed to scan invoice.');
+        showToast(data.detail || 'Failed to scan invoice.');
       }
     } catch (err: any) {
-      alert(err.message || 'Error uploading invoice');
+      showToast(err.message || 'Error uploading invoice');
     } finally {
       setScanning(false);
     }
@@ -233,7 +235,7 @@ function NewInvoiceInner() {
     }
 
     if (duplicateWarning && !confirmDuplicate) {
-      alert('Please confirm duplicate override or change the invoice number.');
+      showToast('Please confirm duplicate override or change the invoice number.');
       return;
     }
 
@@ -243,7 +245,7 @@ function NewInvoiceInner() {
 
       let targetContactId = contactId;
       if (!targetContactId) {
-        const conRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/contacts?is_customer=true`, {
+        const conRes = await fetch(`${getApiBase()}/api/v1/invoices/contacts?is_customer=true`, {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
             ...(tenantId ? { 'X-Tenant-ID': tenantId } : {})
@@ -253,7 +255,7 @@ function NewInvoiceInner() {
         if (Array.isArray(contacts) && contacts.length > 0) {
           targetContactId = contacts[0].id;
         } else {
-          const newConRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/contacts`, {
+          const newConRes = await fetch(`${getApiBase()}/api/v1/invoices/contacts`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -272,7 +274,7 @@ function NewInvoiceInner() {
         }
       }
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/`, {
+      const res = await fetch(`${getApiBase()}/api/v1/invoices/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -309,7 +311,7 @@ function NewInvoiceInner() {
         router.push('/invoices');
       }, 1200);
     } catch (err: any) {
-      alert(err.message || 'Error submitting invoice');
+      showToast(err.message || 'Error submitting invoice');
     }
   };
 

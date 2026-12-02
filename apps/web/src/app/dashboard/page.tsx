@@ -18,6 +18,7 @@ import {
   Building
 } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 import { checkBridgeStatus, BridgeStatus } from '@/lib/dsc-bridge';
 
 export default function Dashboard() {
@@ -30,15 +31,17 @@ export default function Dashboard() {
       try {
         const comp = await fetchApi('/api/v1/compliance/dashboard');
         setComplianceData(comp);
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        showToast(e?.message || 'Unable to load compliance dashboard.', 'error');
       }
 
       try {
         const b = await checkBridgeStatus();
         setBridgeStatus(b);
-      } catch (e) {
+      } catch (e: any) {
         console.error(e);
+        showToast(e?.message || 'Unable to load compliance dashboard.', 'error');
       } finally {
         setLoading(false);
       }

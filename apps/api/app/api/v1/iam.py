@@ -42,6 +42,8 @@ class IAMUserResponse(BaseModel):
 
 @router.get("/users", response_model=List[IAMUserResponse])
 async def list_organization_users(
+    limit: int = 100,
+    offset: int = 0,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
@@ -54,6 +56,8 @@ async def list_organization_users(
         .options(selectinload(TenantUser.user))
         .where(TenantUser.tenant_id == tenant.id)
         .order_by(TenantUser.created_at.asc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     res = await db.execute(stmt)
     memberships = res.scalars().all()

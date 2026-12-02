@@ -5,6 +5,24 @@ All notable changes to `b00k5` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-02
+
+### Security, Compliance, Scalability & UI/UX (`DEF-026` / `PLAN-010` Batches 1–4)
+- **Batch 1 — Global Period-Lock Guard & Security Tightening**:
+  - Added global SQLAlchemy `before_flush` period-lock listener (`_enforce_journal_entry_period_lock`) in `apps/api/app/core/database.py` blocking direct `JournalEntry` inserts into closed periods or closed `FiscalYear` rows.
+  - Enforced period-lock checks and parent `BankStatement.status` recomputation in `unreconcile_statement_line` (`apps/api/app/api/v1/reconciliation.py`).
+  - Restricted `PUT /setup/company-profile` to `require_owner` with typed `CompanyProfileUpdate` schema (`apps/api/app/api/v1/setup.py`).
+  - Hardened `validate_external_s3_endpoint` to fail closed on DNS failures and block `0.0.0.0` (`apps/api/app/core/security.py`); handled malformed JWT `sub` UUIDs with HTTP 401 and blocked `finance_manager` on `/api/v1/tenants` mutations (`apps/api/app/api/deps.py`); blocked `..`/`\` traversal in `StorageManager` (`apps/api/app/core/s3.py`).
+- **Batch 2 — GST, Sec 192, E-Invoice & Schedule III Precision**:
+  - Subtracted `credit_note` values in GSTR-1 Table 12 `hsn_map` and routed unregistered notes $\le ₹2.5\text{L}$ into `b2cs` (`apps/api/app/services/gstr1_service.py`).
+  - Added Section 87A marginal relief and statutory surcharge tiers ($>₹50\text{L}$/$1\text{Cr}$/$2\text{Cr}$) in `PayrollService.calculate_statutory_tds_192`.
+  - Removed hardcoded GSTIN fallback and aligned `SANDBOX_SIMULATED` status + dynamic cached `document_type`/`fiscal_year` in `apps/api/app/services/einvoice_service.py`.
+  - Fixed Schedule III EPS `paid_up_shares` denominator + header `Note_No` (`apps/api/app/services/schedule_iii_service.py`) and added `DocumentVault` auto-completion for LLP Form 8/11 (`apps/api/app/api/v1/compliance.py`).
+- **Batch 3 — N+1 Batching & Full Endpoint Pagination**:
+  - Batched `SalaryStructure` and `EmployeeTaxDeclaration` queries in `PayrollService.calculate_payroll_run`; paginated `payroll.py`, `iam.py`, `tenant_iam.py`, `invoices.py`, `ledger.py`, and `compliance.py` list endpoints; converted `GET /storage/gdrive-status` to SQL `COUNT(*)` / `GROUP BY`.
+- **Batch 4 — Frontend Ergonomics & OpenAPI Docs**:
+  - Added `ConfirmDialog.tsx` + `confirmAction`, replaced `localhost:8000` fallbacks and `alert()` calls across 25 frontend files with `getApiBase()` and `showToast()`, and appended live OpenAPI endpoint catalog to `docs/API_REFERENCE.md`.
+
 ## [Unreleased] - 2026-12-01
 
 ### Security, Compliance, Scalability & Governance (`DEF-025` / `PLAN-009`)

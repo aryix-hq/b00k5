@@ -2,7 +2,7 @@
 
 > **Custodian**: System Architect & Staff Engineer (`@architect`)  
 > **Status**: Living Architectural Specification (Post-Audit Hardening)  
-> **Last Synchronized**: 2026-11-20  
+> **Last Synchronized**: 2026-12-02  
 
 This document serves as the single source of truth for `b00k5` system topology, domain boundaries, data pipelines, API contracts, and security perimeters.
 

@@ -1,26 +1,26 @@
 # Sprint & Feature Task Board: b00k5 Financial OS
 
-> **Sprint Status:** Active Sprint — 360-Degree Audit Remediation (`DEF-025` / `PLAN-009`)  
+> **Sprint Status:** Active Sprint — Post-Fix Residual Defects (`DEF-026` / `PLAN-010`)  
 > **Working Branch:** `fix/360-audit-remediation`  
 > **Target Release:** `v1.0.0-beta`  
-> **Last Updated:** 2026-12-01  
+> **Last Updated:** 2026-12-02  
 
 ---
 
-## 1. Active Sprint Deliverables (DEF-025 / PLAN-009)
+## 1. Active Sprint Deliverables (DEF-026 / PLAN-010)
 
 | Task ID | Component & Description | Lead Agent | Status | Artifact / Commit |
 | :--- | :--- | :---: | :---: | :--- |
-| **TSK-360-01** | **Defect Inventory & Remediation Plan**: Document all 360-degree audit findings in `DEF-025` and `PLAN-009`. | `@qa` | `[COMPLETED]` | [`wiki/defects/DEF-025-360-DEGREE-AUDIT-REMEDIATION.md`](file:///Users/adithya/Code/b00k5/wiki/defects/DEF-025-360-DEGREE-AUDIT-REMEDIATION.md) |
-| **TSK-360-02** | **Security & Access Hardening (`SEC-01`..`SEC-13`)**: Fix Google OAuth, `/setup/wizard`, `/setup/logo`, `/storage/upload`, `/compliance/sign-document`, `/system/backup-logs`, `deps.py`, DSC `/ws`, CORS, path traversal, SSRF, and `?token=`. | `@appsec`, `@ciso` | `[COMPLETED]` | `apps/api/app/api/v1/`, `bridge/signer_service.py` |
-| **TSK-360-03** | **Business Logic & Compliance (`BIZ-01`..`BIZ-04`, `CMP-01`..`CMP-04`)**: Unify period locks, harden BRS & `unreconcile`, fix `credit_note` & `cdnur`, Schedule III roll-forward, Sec 192 slabs, ECR, Sec 206AA, MSME 43B(h), and Fixed Assets. | `@ca`, `@architect` | `[COMPLETED]` | `apps/api/app/services/` |
-| **TSK-360-04** | **Scalability & Architecture (`PERF-01`..`PERF-04`, `ARCH-01`)**: Non-blocking I/O (`asyncio.to_thread`), `redis.asyncio`, `GROUP BY` batching, pagination, DB indexes, Alembic baseline. | `@devops-sre` | `[COMPLETED]` | `apps/api/app/core/`, `apps/api/migrations/` |
-| **TSK-360-05** | **UI/UX & Docs Sync (`UX-01`, `UX-02`, `DOC-01`)**: ToastContainer, loading/empty states on `dashboard`/`compliance`, sync `wiki/ARCHITECTURE.md` (`egm-drift.py`), Peanuts (`egm-peanuts.py`), Apache `LICENSE`. (Remaining frontend `alert()`/`localhost:8000`/44px rollout tracked as follow-up). | `@ui-ux`, `@documentation-manager` | `[COMPLETED]` | `apps/web/src/`, `wiki/`, `docs/` |
-| **TSK-360-06** | **Verification & Post-Fix Re-Audit**: Run 33-test integration suite, `tsc --noEmit`, `egm-drift.py`, `egm-peanuts.py`, `local-code-reviewer.py`, and cold second-pass audit. | `@qa`, `@engineering-manager` | `[COMPLETED]` | `tests/integration/test_360_audit_remediation.py` |
+| **TSK-010-01** | **Batch 1 — Global Period-Lock Guard & Security Tightening**: Session-level `JournalEntry` period lock (`RES-BIZ-01`), `unreconcile` statement status/lock (`RES-BIZ-02`), `/setup/company-profile` `require_owner` (`RES-SEC-01`), S3 SSRF DNS-fail-closed (`RES-SEC-02`), `deps.py`/`s3.py` hardening (`RES-SEC-04`, `05`). | `@appsec`, `@architect` | `[COMPLETED]` | [`wiki/plans/PLAN-010-RESIDUAL-DEFECTS-REMEDIATION.md`](file:///Users/adithya/Code/b00k5/wiki/plans/PLAN-010-RESIDUAL-DEFECTS-REMEDIATION.md) |
+| **TSK-010-02** | **Batch 2 — GST, Sec 192, E-Invoice & Schedule III Precision**: GSTR-1 Table 12/CDNUR (`RES-CMP-01`), Sec 87A marginal relief & surcharge (`RES-CMP-02`), E-invoice cached branch & GSTIN validation (`RES-CMP-03`), Schedule III EPS/LLP rollover (`RES-CMP-04`). | `@ca` | `[PENDING]` | `apps/api/app/services/` |
+| **TSK-010-03** | **Batch 3 — N+1 Batching & Full Endpoint Pagination**: Batch `calculate_payroll_run` queries (`RES-PERF-01`), paginate remaining list endpoints & `/gdrive-status` `COUNT(*)` (`RES-PERF-02`). | `@devops-sre` | `[PENDING]` | `apps/api/app/api/v1/`, `payroll_service.py` |
+| **TSK-010-04** | **Batch 4 — Frontend Ergonomics, Docs & Git History Scrub**: Replace 68 `alert`/`confirm`/`prompt`, 62 `localhost:8000`, 55 `localStorage` tokens, 12 empty catches, 44px targets (`RES-UX-01`, `02`), OpenAPI `API_REFERENCE.md` (`RES-DOC-01`), scrub `dc204ae` (`RES-SEC-03`). | `@ui-ux`, `@documentation-manager` | `[PENDING]` | `apps/web/src/`, `docs/API_REFERENCE.md` |
 
 ---
 
 ## 2. Completed Milestones (Verified & Tested)
+
+- [x] **DEF-025 / PLAN-009 (360-Degree Audit Remediation)**: Remediated 5 Critical unauthenticated endpoints, DSC `/ws` auth, CORS, secret encryption, SSRF guard, `credit_note` GL reversal, `unreconcile`, Schedule III roll-forward guard, Sec 192 FY25-26 slabs, EPFO ECR `pf_wages`, Sec 206AA 20%, `egm-drift.py` (221/221), `egm-peanuts.py` (14/14), and 32 passing integration tests.
 
 - [x] **FEAT-001 / PLAN-008 (Trust, Security & Wedge Hardening)**: Purged default credentials, added `bin/create_admin.py`, hardened HTTP `/sign-hash`, certified BCDR `RESTORE_ATTESTATION.json`, authored CA Guide & ARYIX Case Study (Merged to `main`).
 

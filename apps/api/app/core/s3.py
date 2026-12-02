@@ -120,7 +120,9 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO put_object fallback to local filesystem: {e}")
 
-        # Resolve canonical local path safely (AUD-SEC-12: prevent path traversal)
+        # Resolve canonical local path safely (AUD-SEC-12 / RES-SEC-05: prevent path traversal)
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
         base_dir = self._local_storage_dir.resolve()
         local_path = (base_dir / bucket_name / object_name).resolve()
         if not local_path.is_relative_to(base_dir):
@@ -155,6 +157,8 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO get_object fallback to local filesystem: {e}")
 
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
         base_dir = self._local_storage_dir.resolve()
         local_path = (base_dir / bucket_name / object_name).resolve()
         if not local_path.is_relative_to(base_dir):
@@ -180,6 +184,8 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO remove_object notice: {e}")
 
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
         base_dir = self._local_storage_dir.resolve()
         local_path = (base_dir / bucket_name / object_name).resolve()
         if not local_path.is_relative_to(base_dir):

@@ -1087,6 +1087,8 @@ async def unreconcile_statement_line(
         if orig_je and orig_je.tenant_id == tenant.id and orig_je.reference_type in (
             "bank_reconciliation", "suspense_allocation", "suspense_posting", "bank_charge", "bank_interest"
         ):
+            await LedgerService._assert_period_open(db, tenant.id, orig_je.entry_date)
+            await LedgerService._assert_period_open(db, tenant.id, date.today())
             orig_lines = (await db.execute(
                 select(JournalLine).where(JournalLine.journal_entry_id == orig_je.id)
             )).scalars().all()
@@ -1121,6 +1123,24 @@ async def unreconcile_statement_line(
     line.matched_journal_entry_id = None
     line.confidence_score = Decimal("0.00")
     line.notes = f"Unreconciled: {reason}"
+
+    # Recompute parent BankStatement status (RES-BIZ-02)
+    stmt_obj = await db.get(BankStatement, line.statement_id)
+    if stmt_obj:
+        all_statuses = (await db.execute(
+            select(BankStatementLine.reconciliation_status).where(
+                BankStatementLine.statement_id == stmt_obj.id,
+                BankStatementLine.tenant_id == tenant.id,
+            )
+        )).scalars().all()
+        reconciled_cnt = sum(1 for st in all_statuses if st == "reconciled")
+        if reconciled_cnt == 0:
+            stmt_obj.status = "pending"
+        elif reconciled_cnt < len(all_statuses):
+            stmt_obj.status = "partially_reconciled"
+        else:
+            stmt_obj.status = "reconciled"
+
     await db.commit()
     return {"success": True, "line_id": str(line.id), "status": "pending"}
 

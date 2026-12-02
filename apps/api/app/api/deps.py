@@ -51,7 +51,10 @@ async def get_current_user(
     if not user_id_str:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
 
-    user_uuid = uuid.UUID(user_id_str)
+    try:
+        user_uuid = uuid.UUID(str(user_id_str))
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token subject")
     result = await db.execute(select(User).where(User.id == user_uuid))
     user = result.scalar_one_or_none()
     if not user or not user.is_active:
@@ -106,7 +109,7 @@ def enforce_rbac_policy(role: str, method: str, path: str) -> None:
         )
 
     if norm_role == "finance_manager":
-        if norm_path.startswith("/api/v1/iam") and norm_method in ("POST", "PUT", "PATCH", "DELETE"):
+        if (norm_path.startswith("/api/v1/iam") or norm_path.startswith("/api/v1/tenants")) and norm_method in ("POST", "PUT", "PATCH", "DELETE"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="RBAC Violation: Only Organization Owners can modify IAM roles or user memberships."

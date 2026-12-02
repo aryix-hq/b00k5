@@ -247,15 +247,23 @@ def validate_external_s3_endpoint(endpoint_url: str) -> str:
 
     try:
         addr_infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        if not addr_infos:
+            raise ValueError(f"S3 endpoint hostname '{host}' did not resolve to any IP address.")
         for info in addr_infos:
             ip_str = info[4][0]
             ip_obj = ipaddress.ip_address(ip_str)
-            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_reserved
+                or ip_obj.is_multicast
+                or ip_obj.is_unspecified
+            ):
                 raise ValueError(f"S3 endpoint resolves to disallowed non-public IP: {ip_str}")
     except ValueError:
         raise
-    except Exception:
-        # Allow DNS failure to be handled by connection test, unless host was explicitly internal
-        pass
+    except Exception as exc:
+        raise ValueError(f"Unable to resolve S3 endpoint hostname '{host}': {exc}") from exc
 
     return endpoint_url.strip()

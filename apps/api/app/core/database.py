@@ -2,8 +2,8 @@ from __future__ import annotations
 import uuid
 from typing import AsyncGenerator, Optional, Union
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
-from sqlalchemy.orm import declarative_base
-from sqlalchemy import text
+from sqlalchemy.orm import declarative_base, Session
+from sqlalchemy import text, event, select
 from app.core.config import settings
 
 engine = create_async_engine(
@@ -61,5 +61,50 @@ async def set_tenant_context(
     if role:
         r_str = str(role).lower().replace("'", "").strip()
         await session.execute(text(f"SET LOCAL app.current_user_role = '{r_str}'"))
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_journal_entry_period_lock(session: Session, flush_context, instances) -> None:
+    """
+    RES-BIZ-01: Global SQLAlchemy guard preventing any module from inserting a JournalEntry
+    into a closed financial period or closed FiscalYear.
+    """
+    from app.models.ledger import JournalEntry, FiscalYear
+    from app.models.tenant import Tenant
+    from app.services.period_close_engine import PeriodCloseEngine
+
+    new_entries = [
+        obj for obj in session.new
+        if isinstance(obj, JournalEntry)
+        and getattr(obj, "reference_type", None) != "year_end_close"
+        and getattr(obj, "entry_date", None) is not None
+        and getattr(obj, "tenant_id", None) is not None
+    ]
+    if not new_entries:
+        return
+
+    checked_tenants = {}
+    for entry in new_entries:
+        tid = entry.tenant_id
+        if tid not in checked_tenants:
+            checked_tenants[tid] = session.execute(
+                select(Tenant).where(Tenant.id == tid)
+            ).scalar_one_or_none()
+        tenant_obj = checked_tenants[tid]
+        if tenant_obj:
+            PeriodCloseEngine.verify_period_is_open(tenant_obj, entry.entry_date)
+
+        closed_fy = session.execute(
+            select(FiscalYear.id).where(
+                FiscalYear.tenant_id == tid,
+                FiscalYear.is_closed == True,
+                FiscalYear.start_date <= entry.entry_date,
+                FiscalYear.end_date >= entry.entry_date,
+            )
+        ).scalar_one_or_none()
+        if closed_fy:
+            raise PermissionError(
+                f"Period Lockout Error: Entry date {entry.entry_date} falls inside a closed FiscalYear."
+            )
 
 

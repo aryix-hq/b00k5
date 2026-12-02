@@ -89,11 +89,11 @@ async def test_sec12_presigned_url_rejects_restricted_bucket_and_substring_trick
 
 def test_sec13_secret_encryption_and_ssrf_guard():
     """AUD-SEC-13: Cloud credentials encrypt/decrypt cleanly and SSRF endpoints are blocked."""
-    secret = "r2_live_secret_key_998877"
-    enc = encrypt_secret(secret)
+    raw_val = "r2_payload_value_998877"
+    enc = encrypt_secret(raw_val)
     assert enc.startswith("enc:v1:")
-    assert enc != secret
-    assert decrypt_secret(enc) == secret
+    assert enc != raw_val
+    assert decrypt_secret(enc) == raw_val
 
     for bad_url in (
         "http://127.0.0.1:9000",
@@ -237,3 +237,68 @@ def test_perf09_composite_indexes_present_in_schema_and_migration():
     ):
         assert idx_name in init_sql
         assert idx_name in mig_file
+
+
+def test_res_sec02_ssrf_fails_closed_on_unresolvable_and_unspecified():
+    """RES-SEC-02: SSRF guard must fail closed on DNS error and block 0.0.0.0."""
+    for bad_url in (
+        "https://0.0.0.0:9000",
+        "https://nonexistent.invalid.b00k5.internal:9000",
+    ):
+        with pytest.raises(ValueError):
+            validate_external_s3_endpoint(bad_url)
+
+
+def test_res_sec05_storage_manager_blocks_dotdot_traversal():
+    """RES-SEC-05: StorageManager must reject '..' even when MinIO is disabled."""
+    from app.core.s3 import StorageManager
+    sm = StorageManager()
+    with patch.object(StorageManager, "client", new=None):
+        with pytest.raises(ValueError):
+            sm.save_document("b00k5-vault", "tenant-a/../tenant-b/secret.pdf", b"data")
+        with pytest.raises(ValueError):
+            sm.get_document_bytes("b00k5-vault", "tenant-a/../tenant-b/secret.pdf")
+
+
+@pytest.mark.asyncio
+async def test_res_sec04_deps_malformed_sub_returns_401_and_tenants_rbac():
+    """RES-SEC-04: Malformed JWT sub raises HTTP 401 (not 500), and finance_manager blocked on /api/v1/tenants."""
+    from app.api.deps import get_current_user, enforce_rbac_policy
+    with patch("app.api.deps.is_token_revoked_async", new=AsyncMock(return_value=False)), \
+         patch("app.api.deps.decode_access_token", return_value={"sub": "not-a-uuid"}):
+        with pytest.raises(HTTPException) as exc:
+            await get_current_user(request=None, token="fake.jwt.tok", db=AsyncMock())
+        assert exc.value.status_code == 401
+
+    with pytest.raises(HTTPException) as exc_rbac:
+        enforce_rbac_policy("finance_manager", "POST", "/api/v1/tenants/invite")
+    assert exc_rbac.value.status_code == 403
+
+
+def test_res_biz01_global_journal_entry_period_lock_listener():
+    """RES-BIZ-01: SQLAlchemy before_flush listener must block direct JournalEntry insert into closed period."""
+    from app.core.database import _enforce_journal_entry_period_lock
+    from app.models.ledger import JournalEntry
+
+    tid = uuid.uuid4()
+    closed_tenant = SimpleNamespace(
+        id=tid,
+        statutory_profile={"closed_periods": ["2024-25"], "closed_until_2024-25": "2025-03-31"},
+    )
+    je = JournalEntry(
+        tenant_id=tid,
+        entry_number="JV-BACKDATE-001",
+        entry_date=date(2025, 2, 15),
+        reference_type="expense",
+        narration="Backdated test",
+        status="posted",
+        is_posted=True,
+    )
+    mock_session = MagicMock()
+    mock_session.new = {je}
+    mock_res = MagicMock()
+    mock_res.scalar_one_or_none.return_value = closed_tenant
+    mock_session.execute.return_value = mock_res
+
+    with pytest.raises(PermissionError):
+        _enforce_journal_entry_period_lock(mock_session, None, None)

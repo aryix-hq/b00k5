@@ -7,13 +7,15 @@ export interface ToastMessage {
 }
 
 const TOAST_EVENT = 'b00k5:toast';
+let toastSeq = 0;
 
 export function showToast(text: string, level: ToastLevel = 'info'): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(
+  if (typeof globalThis === 'undefined' || !('dispatchEvent' in globalThis)) return;
+  toastSeq += 1;
+  globalThis.dispatchEvent(
     new CustomEvent<ToastMessage>(TOAST_EVENT, {
       detail: {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        id: `toast-${toastSeq}`,
         level,
         text,
       },
@@ -22,11 +24,11 @@ export function showToast(text: string, level: ToastLevel = 'info'): void {
 }
 
 export function subscribeToasts(handler: (msg: ToastMessage) => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof globalThis === 'undefined' || !('addEventListener' in globalThis)) return () => {};
   const listener = (ev: Event) => {
     const ce = ev as CustomEvent<ToastMessage>;
     if (ce.detail) handler(ce.detail);
   };
-  window.addEventListener(TOAST_EVENT, listener);
-  return () => window.removeEventListener(TOAST_EVENT, listener);
+  globalThis.addEventListener(TOAST_EVENT, listener);
+  return () => globalThis.removeEventListener(TOAST_EVENT, listener);
 }

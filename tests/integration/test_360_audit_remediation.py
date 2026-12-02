@@ -310,9 +310,9 @@ def test_res_cmp02_sec192_marginal_relief_and_surcharge():
     tax_1210k = PayrollService.calculate_statutory_tds_192(Decimal("1285000.00"), regime="new_115bac")
     assert tax_1210k == Decimal("10400.00")
 
-    # Gross = 60,75,000 -> taxable = 60,00,000 -> 10% surcharge applies
+    # Gross = 60,75,000 -> taxable = 60,00,000 -> base tax 13,80,000 + 10% surcharge + 4% cess = 15,78,720.00
     tax_60l = PayrollService.calculate_statutory_tds_192(Decimal("6075000.00"), regime="new_115bac")
-    assert tax_60l > Decimal("1600000.00")
+    assert tax_60l == Decimal("1578720.00")
 
 
 def test_res_cmp03_einvoice_rejects_missing_tenant_gstin():

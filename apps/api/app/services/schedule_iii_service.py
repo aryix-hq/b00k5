@@ -495,21 +495,30 @@ class ScheduleIIIService:
             }
 
         # Subscribed capital & permanent balance sheet roll-forward from prior statutory return
+        # Only roll forward prior AOC-4 figures when current GL has no cumulative balance sheet entries
+        has_gl_bs_balances = any(
+            v != Decimal("0.00")
+            for v in (
+                reserves_and_surplus, long_term_borrowings, short_term_borrowings,
+                trade_payables, net_ppe, trade_receivables, cash_and_bank
+            )
+        )
         if not is_current_from_vault and (prior_aoc4_payload or prior_mgt7_payload):
             if share_capital == 0:
                 share_capital = prior_share_capital or Decimal(str(mgt7_active.get("paid_up_capital_inr", 100000.0)))
-                # Balance sheet accounts are permanent: roll forward opening deficit & borrowings
-                reserves_and_surplus += prior_reserves_and_surplus
-                long_term_borrowings += prior_long_term_borrowings
-                short_term_borrowings += prior_short_term_borrowings
-                trade_payables += prior_trade_payables
-                other_current_liabilities += prior_other_current_liabilities
-                short_term_provisions += prior_short_term_provisions
-                net_ppe += prior_net_ppe
-                loans_and_advances += prior_loans_and_advances
-                trade_receivables += prior_trade_receivables
-                cash_and_bank += prior_cash_and_bank
-                other_current_assets += prior_other_current_assets
+                if not has_gl_bs_balances:
+                    # Balance sheet accounts are permanent: roll forward only when GL has no cumulative postings
+                    reserves_and_surplus += prior_reserves_and_surplus
+                    long_term_borrowings += prior_long_term_borrowings
+                    short_term_borrowings += prior_short_term_borrowings
+                    trade_payables += prior_trade_payables
+                    other_current_liabilities += prior_other_current_liabilities
+                    short_term_provisions += prior_short_term_provisions
+                    net_ppe += prior_net_ppe
+                    loans_and_advances += prior_loans_and_advances
+                    trade_receivables += prior_trade_receivables
+                    cash_and_bank += prior_cash_and_bank
+                    other_current_assets += prior_other_current_assets
         elif share_capital == 0 and mgt7_active and mgt7_active.get("paid_up_capital_inr"):
             share_capital = Decimal(str(mgt7_active.get("paid_up_capital_inr", 100000.0)))
 
@@ -745,26 +754,26 @@ class ScheduleIIIService:
             "Schedule_III_Part", "Note_No", "Particulars", cur_col_name, prior_col_name, "Schedule_Classification"
         ])
         bs_rows = [
-            ("I. EQUITY AND LIABILITIES", "1", "Shareholders' Funds", "", "", "Equity"),
+            ("I. EQUITY AND LIABILITIES", "", "Shareholders' Funds", "", "", "Equity"),
             ("I. EQUITY AND LIABILITIES", "2", "Share Capital", fmt_csv(comp["share_capital"]), fmt_csv(comp["prior_share_capital"]), "Equity: Share Capital"),
             ("I. EQUITY AND LIABILITIES", "3", "Reserves and Surplus", fmt_csv(comp["reserves_and_surplus"]), fmt_csv(comp["prior_reserves_and_surplus"]), "Equity: Reserves & Surplus"),
-            ("I. EQUITY AND LIABILITIES", "2", "Non-Current Liabilities", "", "", "Non-Current Liabilities"),
+            ("I. EQUITY AND LIABILITIES", "", "Non-Current Liabilities", "", "", "Non-Current Liabilities"),
             ("I. EQUITY AND LIABILITIES", "4", "Long Term Borrowings", fmt_csv(comp["long_term_borrowings"]), fmt_csv(comp["prior_long_term_borrowings"]), "Non-Current Liabilities: Long Term Borrowings"),
             ("I. EQUITY AND LIABILITIES", "", "Deferred Tax Liability (Net)", "0.00", "0.00", "Non-Current Liabilities: Deferred Tax"),
-            ("I. EQUITY AND LIABILITIES", "3", "Current Liabilities", "", "", "Current Liabilities"),
+            ("I. EQUITY AND LIABILITIES", "", "Current Liabilities", "", "", "Current Liabilities"),
             ("I. EQUITY AND LIABILITIES", "5", "Short Term Borrowings", fmt_csv(comp["short_term_borrowings"]), fmt_csv(comp["prior_short_term_borrowings"]), "Current Liabilities: Short Term Borrowings"),
             ("I. EQUITY AND LIABILITIES", "6", "Trade Payables", fmt_csv(comp["trade_payables"]), fmt_csv(comp["prior_trade_payables"]), "Current Liabilities: Trade Payables"),
             ("I. EQUITY AND LIABILITIES", "7", "Other Current Liabilities", fmt_csv(comp["other_current_liabilities"]), fmt_csv(comp["prior_other_current_liabilities"]), "Current Liabilities: Other Current Liabilities"),
             ("I. EQUITY AND LIABILITIES", "8", "Short Term Provisions", fmt_csv(comp["short_term_provisions"]), fmt_csv(comp["prior_short_term_provisions"]), "Current Liabilities: Short Term Provisions"),
             ("I. EQUITY AND LIABILITIES", "", "TOTAL EQUITY AND LIABILITIES", fmt_csv(comp["total_equity_liab"]), fmt_csv(comp["prior_total_equity_liab"]), "Total Equity & Liabilities"),
-            ("II. ASSETS", "1", "Non-Current Assets", "", "", "Non-Current Assets"),
+            ("II. ASSETS", "", "Non-Current Assets", "", "", "Non-Current Assets"),
             ("II. ASSETS", "9", "Property, Plant and Equipment (PPE)", fmt_csv(comp["net_ppe"]), fmt_csv(comp["prior_net_ppe"]), "Non-Current Assets: Fixed Assets"),
             ("II. ASSETS", "10", "Long Term Loans and Advances", fmt_csv(comp["loans_and_advances"]), fmt_csv(comp["prior_loans_and_advances"]), "Non-Current Assets: Loans & Advances"),
             ("II. ASSETS", "11", "Other Non-Current Assets", "0.00", "0.00", "Non-Current Assets: Other Assets"),
-            ("II. ASSETS", "2", "Current Assets", "", "", "Current Assets"),
+            ("II. ASSETS", "", "Current Assets", "", "", "Current Assets"),
             ("II. ASSETS", "12", "Trade Receivables", fmt_csv(comp["trade_receivables"]), fmt_csv(comp["prior_trade_receivables"]), "Current Assets: Trade Receivables"),
             ("II. ASSETS", "13", "Cash and Cash Equivalents", fmt_csv(comp["cash_and_bank"]), fmt_csv(comp["prior_cash_and_bank"]), "Current Assets: Bank & Cash"),
-            ("II. ASSETS", "14", "Short Term Loans and Advances", fmt_csv(comp["loans_and_advances"]), "0.00", "Current Assets: Loans & Advances"),
+            ("II. ASSETS", "14", "Short Term Loans and Advances", "0.00", "0.00", "Current Assets: Loans & Advances (Grouped in Note 10)"),
             ("II. ASSETS", "15", "Other Current Assets", fmt_csv(comp["other_current_assets"]), fmt_csv(comp["prior_other_current_assets"]), "Current Assets: Other Current Assets"),
             ("II. ASSETS", "", "TOTAL ASSETS", fmt_csv(comp["total_assets"]), fmt_csv(comp["prior_total_assets"]), "Total Assets"),
         ]
@@ -778,6 +787,7 @@ class ScheduleIIIService:
         pnl_writer.writerow([
             "Particulars", "Note_No", cur_col_name, prior_col_name, "Classification"
         ])
+        paid_up_shares_dec = Decimal(str(max(1, int((comp.get("mgt7_active") or {}).get("paid_up_shares") or 10000))))
         pnl_rows = [
             ("Revenue from Operations", "16", fmt_csv(comp["revenue_operations"]), fmt_csv(comp["prior_revenue_operations"]), "Revenue"),
             ("Other Income", "", fmt_csv(comp["other_income"]), fmt_csv(comp["prior_other_income"]), "Revenue"),
@@ -791,7 +801,7 @@ class ScheduleIIIService:
             ("Tax Expense: Current Tax", "", "0.00", "0.00", "Tax"),
             ("Tax Expense: Deferred Tax", "10", "0.00", "0.00", "Tax"),
             ("Profit / (Loss) After Tax", "", fmt_csv(comp["current_period_profit"]), fmt_csv(comp["prior_profit"]), "Net Profit After Tax"),
-            ("Earnings Per Equity Share (Basic & Diluted - Par ₹10)", "", f"{float(comp['current_period_profit'] / Decimal('10000.00')):.2f}", f"{float(comp['prior_profit'] / Decimal('10000.00')):.2f}", "EPS")
+            ("Earnings Per Equity Share (Basic & Diluted - Par ₹10)", "", f"{float(comp['current_period_profit'] / paid_up_shares_dec):.2f}", f"{float(comp['prior_profit'] / paid_up_shares_dec):.2f}", "EPS")
         ]
         for row in pnl_rows:
             pnl_writer.writerow(row)

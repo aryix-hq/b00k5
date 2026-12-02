@@ -16,7 +16,8 @@ from sqlalchemy import select, desc
 from pydantic import BaseModel
 
 from app.core.database import get_db
-from app.core.iam import require_super_admin_or_owner
+from app.core.iam import require_super_admin, require_super_admin_or_owner
+from app.api.deps import get_current_tenant
 from app.models.tenant import User, Tenant
 from app.models.backup import DatabaseBackupLog
 from app.services.db_backup import DatabaseBackupManager
@@ -49,17 +50,18 @@ async def backup_trigger_alias(
 @router.get("/backup-logs", response_model=List[BackupLogResponse])
 async def backup_logs_alias(
     limit: int = Query(20, ge=1, le=100),
-    tenant: Optional[Tenant] = Depends(get_optional_tenant),
+    current_admin: User = Depends(require_super_admin_or_owner),
+    tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
     """Alias for /api/v1/system/backup-logs."""
-    return await list_database_backup_logs(limit=limit, tenant=tenant, db=db)
+    return await list_database_backup_logs(limit=limit, current_admin=current_admin, tenant=tenant, db=db)
 
 
 @router.get("/minio-snapshots")
 @router.get("/snapshots")
 async def backup_snapshots_alias(
-    current_admin: User = Depends(require_super_admin_or_owner)
+    current_admin: User = Depends(require_super_admin)
 ):
     """Alias for /api/v1/system/backup/snapshots."""
     return await list_backup_snapshots(current_admin=current_admin)
@@ -79,7 +81,7 @@ async def backup_checkpoint_alias(
 @router.post("/restore")
 async def backup_restore_alias(
     payload: RestoreCheckpointRequest,
-    current_admin: User = Depends(require_super_admin_or_owner)
+    current_admin: User = Depends(require_super_admin)
 ):
     """Alias for /api/v1/system/backup/restore."""
     return await restore_minio_checkpoint(payload=payload, current_admin=current_admin)

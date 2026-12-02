@@ -21,7 +21,8 @@ import {
   BookOpen,
   PieChart
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 export function formatIndianDateWithSuffix(d: Date): string {
   const day = d.getDate();
@@ -435,7 +436,7 @@ export function ScheduleIIIViewer({ selectedFY }: { selectedFY: string }) {
       if (activeTenant) headers['X-Tenant-ID'] = activeTenant;
 
       const fyParam = selectedFY ? selectedFY.replace('FY', '').trim() : '2026-27';
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+      const apiUrl = getApiBase();
       const res = await fetch(`${apiUrl}/api/v1/vault/export-auditor-pack?fy=${encodeURIComponent(fyParam)}&unit=auto`, {
         headers
       });
@@ -452,7 +453,7 @@ export function ScheduleIIIViewer({ selectedFY }: { selectedFY: string }) {
       window.URL.revokeObjectURL(url);
     } catch (e) {
       console.error('Failed to download Schedule III pack:', e);
-      alert('Could not download auditor pack. Please ensure you are logged in as Owner or Auditor.');
+      showToast('Could not download auditor pack. Please ensure you are logged in as Owner or Auditor.');
     } finally {
       setDownloading(false);
     }

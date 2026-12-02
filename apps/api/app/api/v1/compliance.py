@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.api.deps import get_db, get_current_tenant, get_current_user
+from app.core.iam import require_owner, IAMContext
 from app.models.tenant import Tenant, User, TenantUser
 from app.models.compliance import ComplianceEvent, CorporateMeeting, StatutoryFilingAnchor, GSTChallan
 from app.models.vault import DocumentVault
@@ -134,6 +135,8 @@ async def get_tenant_director_roster(
 
 @router.get("/meetings")
 async def list_corporate_meetings(
+    limit: int = 100,
+    offset: int = 0,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
@@ -144,6 +147,8 @@ async def list_corporate_meetings(
         select(CorporateMeeting)
         .where(CorporateMeeting.tenant_id == tenant.id)
         .order_by(CorporateMeeting.meeting_date.desc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     res = await db.execute(stmt)
     meetings = res.scalars().all()
@@ -268,6 +273,13 @@ async def get_compliance_dashboard(
         for d in vault_docs
     )
 
+    has_llp11 = any("form 11" in name or "llp_11" in name or "llp-11" in name for name in uploaded_doc_names) or any(
+        (d.metadata_json or {}).get("document_type") in ("llp_form_11", "form_11", "LLP_FORM_11") for d in vault_docs
+    )
+    has_llp8 = any("form 8" in name or "llp_8" in name or "llp-8" in name for name in uploaded_doc_names) or any(
+        (d.metadata_json or {}).get("document_type") in ("llp_form_8", "form_8", "LLP_FORM_8") for d in vault_docs
+    )
+
     events_updated = False
     new_recurring_events = []
 
@@ -333,6 +345,40 @@ async def get_compliance_dashboard(
                     fine_per_day_inr=Decimal("50.00"),
                     status="upcoming"
                 ))
+        elif ev.category == "llp_form_11" and (has_llp11 or ev.status == "completed") and ev.due_date.year <= curr_year:
+            if has_llp11 and ev.status != "completed":
+                ev.status = "completed"
+                ev.completed_at = datetime.utcnow()
+                events_updated = True
+            next_due = date(curr_year + 1, 5, 30)
+            if not any(e.category == "llp_form_11" and e.due_date == next_due for e in events) and not any(e.category == "llp_form_11" and e.due_date == next_due for e in new_recurring_events):
+                new_recurring_events.append(ComplianceEvent(
+                    tenant_id=tenant.id,
+                    category="llp_form_11",
+                    title="LLP Form 11: Annual Return",
+                    description="Annual LLP return of partners & contribution within 60 days of FY close.",
+                    due_date=next_due,
+                    statutory_reference="LLP Act 2008 Sec 35",
+                    fine_per_day_inr=Decimal("100.00"),
+                    status="upcoming"
+                ))
+        elif ev.category == "llp_form_8" and (has_llp8 or ev.status == "completed") and ev.due_date.year <= curr_year:
+            if has_llp8 and ev.status != "completed":
+                ev.status = "completed"
+                ev.completed_at = datetime.utcnow()
+                events_updated = True
+            next_due = date(curr_year + 1, 10, 30)
+            if not any(e.category == "llp_form_8" and e.due_date == next_due for e in events) and not any(e.category == "llp_form_8" and e.due_date == next_due for e in new_recurring_events):
+                new_recurring_events.append(ComplianceEvent(
+                    tenant_id=tenant.id,
+                    category="llp_form_8",
+                    title="LLP Form 8: Statement of Account & Solvency",
+                    description="Annual LLP financial statement & solvency declaration.",
+                    due_date=next_due,
+                    statutory_reference="LLP Act 2008 Sec 34(2)",
+                    fine_per_day_inr=Decimal("100.00"),
+                    status="upcoming"
+                ))
 
     # Auto-provision ITR-6 only if COI is verified and missing from the tenant's compliance calendar
     prof_dict = tenant.statutory_profile or {}
@@ -357,7 +403,13 @@ async def get_compliance_dashboard(
         events_updated = True
 
     if events_updated:
-        await db.commit()
+        try:
+            await db.commit()
+        except Exception as e:
+            if "read-only" in str(e).lower():
+                await db.rollback()
+            else:
+                raise
 
     # Deduplicate events by (category, due_date, status)
     seen_keys = set()
@@ -579,11 +631,18 @@ async def sign_statutory_document(
     din: Optional[str] = None,
     designation: str = "Director",
     reason: str = "Approved under Companies Act 2013",
-    location: str = "Bengaluru, India"
+    location: str = "Bengaluru, India",
+    ctx: IAMContext = Depends(require_owner),
 ):
     """
     Applies visual signature and cryptographic SHA-256 seal to an existing PDF in storage.
+    AUD-SEC-04: Requires owner/director authorization and tenant-scoped s3_key.
     """
+    tenant_str = str(ctx.tenant.id)
+    if ".." in s3_key or "\\" in s3_key:
+        raise HTTPException(status_code=403, detail="Access denied: invalid path traversal in statutory key")
+    if not ctx.is_super_admin and not s3_key.startswith(f"{tenant_str}/"):
+        raise HTTPException(status_code=403, detail="Access denied: statutory document belongs to another tenant")
     pdf_bytes = storage_manager.get_document_bytes("b00k5-statutory", s3_key)
     signed_meta = ESignService.apply_digital_signature(
         pdf_bytes=pdf_bytes,
@@ -594,7 +653,7 @@ async def sign_statutory_document(
         location=location
     )
 
-    signed_s3_key = f"statutory/signed_{s3_key.split('/')[-1]}"
+    signed_s3_key = f"{tenant_str}/statutory/signed_{s3_key.split('/')[-1]}"
     storage_manager.save_document(
         bucket_name="b00k5-statutory",
         object_name=signed_s3_key,
@@ -613,10 +672,18 @@ async def sign_statutory_document(
     }
 
 @router.post("/verify-signature")
-async def verify_document_signature(s3_key: str):
+async def verify_document_signature(
+    s3_key: str,
+    tenant: Tenant = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+):
     """
     Verifies digital seal and checks for tamper-evidence.
+    AUD-SEC-04: Requires authenticated tenant context and tenant-scoped s3_key.
     """
+    tenant_str = str(tenant.id)
+    if not getattr(current_user, "is_super_admin", False) and not s3_key.startswith(f"{tenant_str}/"):
+        raise HTTPException(status_code=403, detail="Access denied: statutory document belongs to another tenant")
     signed_bytes = storage_manager.get_document_bytes("b00k5-statutory", s3_key)
     return ESignService.verify_signature(signed_bytes)
 

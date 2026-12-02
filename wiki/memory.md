@@ -12,7 +12,7 @@
 | Component | Choice | Exact Version | Configuration Details |
 | :--- | :--- | :--- | :--- |
 | **API Framework** | FastAPI / Uvicorn | 0.110+ (Python 3.11) | Async REST API, OpenAPI 3.1, JWT auth |
-| **Frontend Framework** | Next.js 15 App Router | 15.0+ (React 19) | TypeScript, Tailwind CSS, Lucide icons, SSR |
+| **Frontend Framework** | Next.js 14 App Router | 14.1.4 (React 18.2) | TypeScript, Tailwind CSS, Lucide icons, SSR |
 | **Primary Relational DB** | PostgreSQL | 16-alpine | Row-Level Security, balanced journal DB triggers |
 | **Cache & Task Broker** | Redis | 7-alpine | Celery task queues (`ocr_queue`, `sync_queue`, `reconcile_queue`) |
 | **Object Storage** | MinIO | S3-Compatible API | Buckets: `b00k5-vault`, `b00k5-receipts`, `b00k5-statements`, `b00k5-signed`, `b00k5-statutory` |

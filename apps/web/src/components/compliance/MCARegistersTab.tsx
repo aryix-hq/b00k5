@@ -631,7 +631,7 @@ export function MCARegistersTab() {
                   type="text"
                   value={memberName}
                   onChange={e => setMemberName(e.target.value)}
-                  placeholder="e.g. Vikram Sharma"
+                  placeholder="e.g. Raghavendra Rao"
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-medium focus:outline-none focus:border-purple-500"
                   required
                 />

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { IndianRupee, AlertTriangle, CheckCircle2, Clock, ShieldCheck, ArrowUpRight, TrendingUp } from 'lucide-react';
+import { getApiBase } from '@/lib/api';
 
 interface Installment {
   quarter: string;
@@ -69,7 +70,7 @@ export function AdvanceTaxGauges({ selectedFY }: AdvanceTaxGaugesProps) {
         if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/advance-tax/forecast?fy=${selectedFY}`,
+          `${getApiBase()}/api/v1/compliance/advance-tax/forecast?fy=${selectedFY}`,
           { headers }
         );
 

@@ -120,11 +120,17 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO put_object fallback to local filesystem: {e}")
 
-        # Always maintain local filesystem copy for fast retrieval & fallback
-        local_path = self._local_storage_dir / bucket_name / object_name
-        local_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(local_path, "wb") as f:
-            f.write(file_bytes)
+        # Resolve canonical local path safely (AUD-SEC-12 / RES-SEC-05: prevent path traversal)
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
+        base_dir = self._local_storage_dir.resolve()
+        local_path = (base_dir / bucket_name / object_name).resolve()
+        if not local_path.is_relative_to(base_dir):
+            raise ValueError("Security Violation [AUD-SEC-12]: Path traversal detected in storage key")
+        if not persisted:
+            local_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(local_path, "wb") as f:
+                f.write(file_bytes)
 
         return object_name, sha256_hash, file_size
 
@@ -151,7 +157,12 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO get_object fallback to local filesystem: {e}")
 
-        local_path = self._local_storage_dir / bucket_name / object_name
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
+        base_dir = self._local_storage_dir.resolve()
+        local_path = (base_dir / bucket_name / object_name).resolve()
+        if not local_path.is_relative_to(base_dir):
+            raise ValueError("Security Violation [AUD-SEC-12]: Path traversal detected in storage key")
         if local_path.exists():
             with open(local_path, "rb") as f:
                 return f.read()
@@ -173,7 +184,12 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO remove_object notice: {e}")
 
-        local_path = self._local_storage_dir / bucket_name / object_name
+        if any(tok in str(object_name) for tok in ("..", "\\", "\x00")) or any(tok in str(bucket_name) for tok in ("..", "/", "\\", "\x00")):
+            raise ValueError("Security Violation [RES-SEC-05]: Path traversal characters detected in storage key")
+        base_dir = self._local_storage_dir.resolve()
+        local_path = (base_dir / bucket_name / object_name).resolve()
+        if not local_path.is_relative_to(base_dir):
+            raise ValueError("Security Violation [AUD-SEC-12]: Path traversal detected in storage key")
         if local_path.exists():
             local_path.unlink()
             deleted = True
@@ -220,9 +236,13 @@ class StorageManager:
             except Exception as e:
                 logger.debug(f"MinIO presigned_get_object fallback: {e}")
 
-        # Deterministic presigned URL format for local-first testing
+        # HMAC-SHA256 signed URL format when MinIO client is unavailable
+        import hmac, time
+        expires_at = int(time.time()) + expiry_seconds
+        sig_payload = f"{bucket_name}/{object_name}:{expires_at}".encode("utf-8")
+        sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), sig_payload, hashlib.sha256).hexdigest()[:32]
         protocol = "https" if self.secure else "http"
-        return f"{protocol}://{self.endpoint}/{bucket_name}/{object_name}?expires={expiry_seconds}&sig={self.calculate_sha256(f'{bucket_name}/{object_name}'.encode())[:16]}"
+        return f"{protocol}://{self.endpoint}/{bucket_name}/{object_name}?expires={expires_at}&sig={sig}"
 
 # Default singleton instance
 storage_manager = StorageManager()

@@ -420,30 +420,32 @@ class TDSService:
         next_due = TDSService.get_next_tds_due_date(date.today())
         days_until_due = (next_due - date.today()).days
 
-        # Quarter breakdown
-        q_summaries = []
-        for q in ("Q1", "Q2", "Q3", "Q4"):
-            stmt_q = (
-                select(
-                    func.coalesce(func.sum(TDSDeduction.gross_amount), Decimal("0.00")),
-                    func.coalesce(func.sum(TDSDeduction.tds_amount), Decimal("0.00")),
-                    func.count(TDSDeduction.id)
-                )
-                .where(
-                    and_(
-                        TDSDeduction.tenant_id == tenant_id,
-                        TDSDeduction.fiscal_year == fy,
-                        TDSDeduction.quarter == q
-                    )
+        # Quarter breakdown (AUD-PERF-06: single GROUP BY instead of 4 sequential queries)
+        stmt_q = (
+            select(
+                TDSDeduction.quarter,
+                func.coalesce(func.sum(TDSDeduction.gross_amount), Decimal("0.00")),
+                func.coalesce(func.sum(TDSDeduction.tds_amount), Decimal("0.00")),
+                func.count(TDSDeduction.id),
+            )
+            .where(
+                and_(
+                    TDSDeduction.tenant_id == tenant_id,
+                    TDSDeduction.fiscal_year == fy,
                 )
             )
-            r_q = (await db.execute(stmt_q)).first()
-            q_summaries.append({
+            .group_by(TDSDeduction.quarter)
+        )
+        q_map = {r[0]: (r[1], r[2], r[3]) for r in (await db.execute(stmt_q)).all()}
+        q_summaries = [
+            {
                 "quarter": q,
-                "gross_amount": float(r_q[0]),
-                "tds_amount": float(r_q[1]),
-                "deduction_count": r_q[2]
-            })
+                "gross_amount": float(q_map.get(q, (Decimal("0.00"), Decimal("0.00"), 0))[0]),
+                "tds_amount": float(q_map.get(q, (Decimal("0.00"), Decimal("0.00"), 0))[1]),
+                "deduction_count": int(q_map.get(q, (Decimal("0.00"), Decimal("0.00"), 0))[2]),
+            }
+            for q in ("Q1", "Q2", "Q3", "Q4")
+        ]
 
         # Section breakdown
         stmt_sec = (

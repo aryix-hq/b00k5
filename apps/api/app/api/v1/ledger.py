@@ -71,10 +71,18 @@ async def create_audit_adjustment_entry(
 
 @router.get("/accounts", response_model=List[AccountResponse])
 async def list_accounts(
+    limit: int = 200,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(ChartOfAccounts).where(ChartOfAccounts.tenant_id == ctx.tenant.id).order_by(ChartOfAccounts.code)
+    stmt = (
+        select(ChartOfAccounts)
+        .where(ChartOfAccounts.tenant_id == ctx.tenant.id)
+        .order_by(ChartOfAccounts.code)
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
+    )
     res = await db.execute(stmt)
     return res.scalars().all()
 
@@ -108,6 +116,8 @@ async def create_account(
 @router.get("/journals", response_model=List[JournalEntryResponse])
 async def list_journal_entries(
     fy: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -124,7 +134,7 @@ async def list_journal_entries(
         except Exception:
             pass
 
-    stmt = stmt.order_by(JournalEntry.entry_date.desc(), JournalEntry.created_at.desc())
+    stmt = stmt.order_by(JournalEntry.entry_date.desc(), JournalEntry.created_at.desc()).limit(limit).offset(offset)
     res = await db.execute(stmt)
     entries = res.scalars().all()
     
@@ -267,6 +277,7 @@ async def run_year_end_close(
         ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
             JournalLine.tenant_id == tenant.id,
             JournalLine.account_id == acc.id,
+            JournalEntry.status == "posted",
             JournalEntry.entry_date >= start_date,
             JournalEntry.entry_date <= end_date
         )
@@ -352,20 +363,29 @@ async def run_year_end_close(
 
     db.add_all(closing_lines)
 
-    # 4. Lock the Fiscal Year in statutory profile
+    # 4. Lock the Fiscal Year in statutory profile (unified closed_fiscal_years + closed_periods + FiscalYear)
     statutory_profile = dict(tenant.statutory_profile or {})
     closed_fys = dict(statutory_profile.get("closed_fiscal_years", {}))
     closed_fys[fy] = {
         "is_closed": True,
         "closed_at": datetime.utcnow().isoformat(),
-        "total_revenue": float(total_revenue),
-        "total_expenses": float(total_expenses),
-        "net_profit": float(net_profit),
+        "total_revenue": str(total_revenue),
+        "total_expenses": str(total_expenses),
+        "net_profit": str(net_profit),
         "closing_entry_id": str(close_jv.id),
         "retained_earnings_account": re_acc.code
     }
     statutory_profile["closed_fiscal_years"] = closed_fys
+    closed_periods = list(statutory_profile.get("closed_periods", []))
+    if fy not in closed_periods:
+        closed_periods.append(fy)
+    statutory_profile["closed_periods"] = closed_periods
+    statutory_profile[f"closed_until_{fy}"] = end_date.isoformat()
     tenant.statutory_profile = statutory_profile
+    from app.models.ledger import FiscalYear
+    fy_row = (await db.execute(select(FiscalYear).where(FiscalYear.tenant_id == tenant.id, FiscalYear.name == fy))).scalar_one_or_none()
+    if fy_row:
+        fy_row.is_closed = True
     await db.commit()
 
     # 5. Calculate Real/Personal Opening Balances for next Fiscal Year

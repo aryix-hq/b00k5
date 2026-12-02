@@ -342,6 +342,9 @@ class PeriodCloseEngine:
                 closed_periods.append(fiscal_year_label)
             profile["closed_periods"] = closed_periods
             profile[f"closed_until_{fiscal_year_label}"] = c_dt.isoformat()
+            closed_fys = dict(profile.get("closed_fiscal_years", {}))
+            closed_fys[fiscal_year_label] = {"is_closed": True, "closed_at": datetime.utcnow().isoformat()}
+            profile["closed_fiscal_years"] = closed_fys
             tenant.statutory_profile = profile
             await session.flush()
 
@@ -369,6 +372,13 @@ class PeriodCloseEngine:
                         f"Period Lockout Error: Financial period '{p}' is closed. "
                         f"Backdated entries on or before {closed_until} are strictly prohibited by law."
                     )
+        from app.core.fiscal_year import get_indian_fiscal_year
+        entry_fy = get_indian_fiscal_year(entry_date)
+        closed_fys = profile.get("closed_fiscal_years", {})
+        if isinstance(closed_fys, dict) and closed_fys.get(entry_fy, {}).get("is_closed"):
+            raise PermissionError(
+                f"Period Lockout Error: Fiscal year '{entry_fy}' is closed."
+            )
 
     @staticmethod
     async def book_prior_period_adjustment(

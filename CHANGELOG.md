@@ -5,6 +5,45 @@ All notable changes to `b00k5` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-02
+
+### Security, Compliance, Scalability & UI/UX (`DEF-026` / `PLAN-010` Batches 1–4)
+- **Batch 1 — Global Period-Lock Guard & Security Tightening**:
+  - Added global SQLAlchemy `before_flush` period-lock listener (`_enforce_journal_entry_period_lock`) in `apps/api/app/core/database.py` blocking direct `JournalEntry` inserts into closed periods or closed `FiscalYear` rows.
+  - Enforced period-lock checks and parent `BankStatement.status` recomputation in `unreconcile_statement_line` (`apps/api/app/api/v1/reconciliation.py`).
+  - Restricted `PUT /setup/company-profile` to `require_owner` with typed `CompanyProfileUpdate` schema (`apps/api/app/api/v1/setup.py`).
+  - Hardened `validate_external_s3_endpoint` to fail closed on DNS failures and block `0.0.0.0` (`apps/api/app/core/security.py`); handled malformed JWT `sub` UUIDs with HTTP 401 and blocked `finance_manager` on `/api/v1/tenants` mutations (`apps/api/app/api/deps.py`); blocked `..`/`\` traversal in `StorageManager` (`apps/api/app/core/s3.py`).
+- **Batch 2 — GST, Sec 192, E-Invoice & Schedule III Precision**:
+  - Subtracted `credit_note` values in GSTR-1 Table 12 `hsn_map` and routed unregistered notes $\le ₹2.5\text{L}$ into `b2cs` (`apps/api/app/services/gstr1_service.py`).
+  - Added Section 87A marginal relief and statutory surcharge tiers ($>₹50\text{L}$/$1\text{Cr}$/$2\text{Cr}$) in `PayrollService.calculate_statutory_tds_192`.
+  - Removed hardcoded GSTIN fallback and aligned `SANDBOX_SIMULATED` status + dynamic cached `document_type`/`fiscal_year` in `apps/api/app/services/einvoice_service.py`.
+  - Fixed Schedule III EPS `paid_up_shares` denominator + header `Note_No` (`apps/api/app/services/schedule_iii_service.py`) and added `DocumentVault` auto-completion for LLP Form 8/11 (`apps/api/app/api/v1/compliance.py`).
+- **Batch 3 — N+1 Batching & Full Endpoint Pagination**:
+  - Batched `SalaryStructure` and `EmployeeTaxDeclaration` queries in `PayrollService.calculate_payroll_run`; paginated `payroll.py`, `iam.py`, `tenant_iam.py`, `invoices.py`, `ledger.py`, and `compliance.py` list endpoints; converted `GET /storage/gdrive-status` to SQL `COUNT(*)` / `GROUP BY`.
+- **Batch 4 — Frontend Ergonomics & OpenAPI Docs**:
+  - Added `ConfirmDialog.tsx` + `confirmAction`, replaced `localhost:8000` fallbacks and `alert()` calls across 25 frontend files with `getApiBase()` and `showToast()`, and appended live OpenAPI endpoint catalog to `docs/API_REFERENCE.md`.
+
+## [Unreleased] - 2026-12-01
+
+### Security, Compliance, Scalability & Governance (`DEF-025` / `PLAN-009`)
+- **Security Hardening**:
+  - Enforced Google OIDC `id_token` verification (`email_verified` + production `GOOGLE_CLIENT_ID` requirement) in `apps/api/app/api/v1/auth.py` and added `HttpOnly; SameSite=Lax` cookie session support on `/login`, `/google/login`, and `/logout`.
+  - Locked `/setup/wizard` against post-initialization re-execution and removed cross-tenant `?tenant_id=` IDOR on `/setup/logo`.
+  - Added authentication, 50MB size cap, and tenant-prefix scoping (`{tenant.id}/`) on `/storage/upload`; enforced bucket allowlist + `..` traversal rejection on `/storage/presigned-url` and `/compliance/sign-document`.
+  - Restricted `/system/backup/snapshots`, `/system/backup/restore`, `/backup/snapshots`, `/backup/restore`, and `/system/telemetry` strictly to `require_super_admin`; removed unauthenticated `X-Tenant-ID`/`Tenant.limit(1)` fallback from `get_optional_tenant`.
+  - Encrypted Google Drive / S3 cloud credentials at rest (`encrypt_secret`/`decrypt_secret` AES-256-GCM) and added SSRF IP/hostname validation (`validate_external_s3_endpoint`) in `apps/api/app/core/security.py` and `storage.py`.
+  - Hardened `bridge/signer_service.py` `/ws` WebSocket with `Origin` + `BRIDGE_AUTH_TOKEN` checks and structured Pydantic validation error handling; tightened `security_scanner.py` PDF header/JS scans.
+  - Switched `apps/api/app/api/deps.py` to `is_token_revoked_async` (`redis.asyncio`) and fixed `apps/api/app/main.py` CORS to explicit `ALLOWED_ORIGINS`.
+- **Business Logic & Indian Statutory Compliance**:
+  - Enforced `_assert_period_open` in `LedgerService.post_invoice_journal` and `post_razorpay_settlement_journal`; reversed DR/CR legs for `credit_note` invoices; routed unregistered credit/debit notes to `cdnur` in `gstr1_service.py`.
+  - Fixed `reconciliation_engine.py` Tier-1 GL reference matching bug, added `POST /reconciliation/lines/{line_id}/unreconcile` (reversing `suspense_posting`, `bank_charge`, `bank_interest`, `suspense_allocation`, and `bank_reconciliation` JVs), and fixed `payroll_service.py` EPFO ECR `pf_wages` + Section 206AA 20% TDS enforcement when contractor PAN is missing.
+  - Guarded `ScheduleIIIService` permanent BS roll-forward against double-counting cumulative GL balances; replaced hardcoded SS-1/SS-2/ITR-6 `COMPLIANT` strings in `auditor_dossier_service.py` with real `CorporateMeeting` queries; added `FixedAssetDepreciationRun` overlap guard and LLP Form 8/11 rollover with `auditor_ca` read-only commit safety.
+  - Marked `EInvoiceService` explicitly as `SANDBOX_SIMULATED` and sourced Seller/Buyer `Loc`/`Pin` from tenant/contact records.
+- **Scalability, Architecture, UI/UX & Documentation**:
+  - Converted `tds_service.py` `get_tds_summary` quarter loop to single `GROUP BY`; offloaded `batch_ingest.py` PDF/OCR parsing and `system.py` restore to `asyncio.to_thread`; added `limit`/`offset` pagination to `tds.py`, `payroll.py`, and `dsc.py`.
+  - Added composite performance indexes in `init_schema.sql` and Alembic baseline migration `apps/api/migrations/versions/0001_baseline_and_perf_indexes.py` + Peanut `README.md`.
+  - Added global accessible toast system (`apps/web/src/lib/toast.ts`, `ToastContainer.tsx`, `layout.tsx`), loading skeletons/empty states on `dashboard` and `compliance`, and fixed `bin/egm-drift.py` (`221/221` routes in sync) and `bin/egm-peanuts.py` (`14/14` packages passing).
+
 ## [Unreleased] - 2026-11-20
 
 ### Security & Hardening

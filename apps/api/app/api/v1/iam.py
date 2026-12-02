@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_db, get_current_user, get_current_tenant
 from app.models.tenant import User, Tenant, TenantUser
 from app.core.security import get_password_hash
+from app.core.iam import require_owner, IAMContext
 
 router = APIRouter()
 
@@ -41,6 +42,8 @@ class IAMUserResponse(BaseModel):
 
 @router.get("/users", response_model=List[IAMUserResponse])
 async def list_organization_users(
+    limit: int = 100,
+    offset: int = 0,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
@@ -53,6 +56,8 @@ async def list_organization_users(
         .options(selectinload(TenantUser.user))
         .where(TenantUser.tenant_id == tenant.id)
         .order_by(TenantUser.created_at.asc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     res = await db.execute(stmt)
     memberships = res.scalars().all()
@@ -156,13 +161,20 @@ async def invite_user_to_organization(
 async def update_member_role(
     membership_id: uuid.UUID,
     payload: UpdateRoleRequest,
-    current_user: User = Depends(get_current_user),
-    tenant: Tenant = Depends(get_current_tenant),
+    ctx: IAMContext = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Updates role or Director DIN for an organization member.
+    AUD-SEC-08: Requires owner role and validates target role against allowlist.
     """
+    valid_roles = ['owner', 'auditor_ca', 'finance_manager', 'employee']
+    if payload.role not in valid_roles:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid role '{payload.role}'. Must be one of: {', '.join(valid_roles)}"
+        )
+    tenant = ctx.tenant
     stmt = (
         select(TenantUser)
         .options(selectinload(TenantUser.user))
@@ -197,13 +209,13 @@ async def update_member_role(
 @router.delete("/users/{membership_id}")
 async def revoke_member_access(
     membership_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
-    tenant: Tenant = Depends(get_current_tenant),
+    ctx: IAMContext = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Revokes user access from the corporate workspace.
     """
+    tenant = ctx.tenant
     stmt = select(TenantUser).where(TenantUser.id == membership_id, TenantUser.tenant_id == tenant.id)
     res = await db.execute(stmt)
     membership = res.scalar_one_or_none()

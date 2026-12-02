@@ -103,7 +103,7 @@ class RequireRole:
         # 1. Resolve Effective Tenant ID
         effective_token = token
         if not effective_token:
-            effective_token = request.query_params.get("token") or request.cookies.get("b00k5_token")
+            effective_token = request.cookies.get("b00k5_token")
 
         req_tenant_str = x_tenant_id or request.query_params.get("tenant_id")
         target_tenant_id: Optional[uuid.UUID] = None
@@ -248,7 +248,8 @@ async def require_super_admin_or_owner(
     res = await db.execute(
         select(TenantUser).where(
             TenantUser.user_id == current_user.id,
-            TenantUser.role.in_(["owner", "company_owner", "finance_manager"])
+            TenantUser.is_active == True,
+            TenantUser.role.in_(["owner", "company_owner"])
         )
     )
     if res.scalars().first():

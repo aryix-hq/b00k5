@@ -1,0 +1,48 @@
+"""Baseline and performance composite indexes (AUD-PERF-09 / AUD-ARCH-01)
+
+Revision ID: 0001_baseline_perf_indexes
+Revises:
+Create Date: 2026-12-01
+"""
+from alembic import op
+
+revision = "0001_baseline_perf_indexes"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_status_date "
+        "ON journal_entries(tenant_id, status, entry_date);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_ref "
+        "ON journal_entries(tenant_id, reference_type, reference_id);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_invoices_tenant_issue_date "
+        "ON invoices(tenant_id, issue_date);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_expenses_tenant_date "
+        "ON expenses(tenant_id, expense_date);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_bank_lines_matched_je "
+        "ON bank_statement_lines(matched_journal_entry_id);"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_db_backup_logs_tenant_created "
+        "ON database_backup_logs(tenant_id, created_at DESC);"
+    )
+
+
+def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS idx_db_backup_logs_tenant_created;")
+    op.execute("DROP INDEX IF EXISTS idx_bank_lines_matched_je;")
+    op.execute("DROP INDEX IF EXISTS idx_expenses_tenant_date;")
+    op.execute("DROP INDEX IF EXISTS idx_invoices_tenant_issue_date;")
+    op.execute("DROP INDEX IF EXISTS idx_journal_entries_tenant_ref;")
+    op.execute("DROP INDEX IF EXISTS idx_journal_entries_tenant_status_date;")

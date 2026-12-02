@@ -2,9 +2,11 @@ from typing import Optional, Dict, Any
 from datetime import datetime, date
 import re
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, Query
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, text
 from app.api.deps import get_db
+from app.core.iam import require_owner, IAMContext
 from app.core.security import get_password_hash, create_access_token
 from app.models.tenant import User, Tenant, TenantUser
 from app.schemas.tenant import FirstRunSetupRequest
@@ -61,7 +63,17 @@ async def run_setup_wizard(payload: FirstRunSetupRequest, db: AsyncSession = Dep
     1. Provisions SuperAdmin user.
     2. Initializes Tenant organization.
     3. Auto-seeds default Indian Chart of Accounts and statutory compliance countdown milestones.
+    AUD-SEC-02: Restricted strictly to first-run bootstrap (zero existing users).
     """
+    from sqlalchemy import func
+    user_count_res = await db.execute(select(func.count(User.id)))
+    existing_users_count = user_count_res.scalar() or 0
+    if existing_users_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="First-run setup wizard is locked: system already initialized. Sign in as Super Admin to manage tenants."
+        )
+
     # 1. Check if user already exists
     existing_user_res = await db.execute(select(User).where(User.email == payload.admin_email))
     user = existing_user_res.scalar_one_or_none()
@@ -198,33 +210,46 @@ async def get_company_profile(
         "statutory_profile": tenant.statutory_profile or {}
     }
 
+class CompanyProfileUpdate(BaseModel):
+    legal_name: Optional[str] = None
+    trade_name: Optional[str] = None
+    registered_office: Optional[str] = None
+    cin: Optional[str] = None
+    pan: Optional[str] = None
+    gstin: Optional[str] = None
+    logo_url: Optional[str] = None
+    statutory_profile: Optional[dict] = None
+
+
 @router.put("/company-profile")
 async def update_company_profile(
-    payload: dict,
-    tenant: Tenant = Depends(get_current_tenant),
+    payload: CompanyProfileUpdate,
+    ctx: IAMContext = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Updates company legal details, address, and statutory metadata.
+    RES-SEC-01: Restricted to Organization Owner / Super Admin with typed schema validation.
     """
-    if "legal_name" in payload and payload["legal_name"]:
-        tenant.legal_name = payload["legal_name"].strip()
-    if "trade_name" in payload and payload["trade_name"]:
-        tenant.trade_name = payload["trade_name"].strip()
-    if "registered_office" in payload and payload["registered_office"]:
-        tenant.registered_office = payload["registered_office"].strip()
-    if "cin" in payload and payload["cin"]:
-        tenant.cin = payload["cin"].strip().upper()
-    if "pan" in payload and payload["pan"]:
-        tenant.pan = payload["pan"].strip().upper()
-    if "gstin" in payload and payload["gstin"]:
-        tenant.gstin = payload["gstin"].strip().upper()
-    if "logo_url" in payload and payload["logo_url"]:
-        tenant.logo_url = payload["logo_url"]
+    tenant = ctx.tenant
+    if payload.legal_name and payload.legal_name.strip():
+        tenant.legal_name = payload.legal_name.strip()
+    if payload.trade_name and payload.trade_name.strip():
+        tenant.trade_name = payload.trade_name.strip()
+    if payload.registered_office and payload.registered_office.strip():
+        tenant.registered_office = payload.registered_office.strip()
+    if payload.cin and payload.cin.strip():
+        tenant.cin = payload.cin.strip().upper()
+    if payload.pan and payload.pan.strip():
+        tenant.pan = payload.pan.strip().upper()
+    if payload.gstin and payload.gstin.strip():
+        tenant.gstin = payload.gstin.strip().upper()
+    if payload.logo_url and payload.logo_url.strip():
+        tenant.logo_url = payload.logo_url.strip()
 
-    if "statutory_profile" in payload:
+    if payload.statutory_profile is not None:
         sp = dict(tenant.statutory_profile or {})
-        sp.update(payload["statutory_profile"])
+        sp.update(payload.statutory_profile)
         tenant.statutory_profile = sp
 
     db.add(tenant)
@@ -332,12 +357,11 @@ async def remove_company_logo(
 
 @router.get("/logo")
 async def get_company_logo(
-    tenant_id: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Serves company branding logo directly as an image stream with browser caching.
+    Serves company branding logo directly as an image stream with browser caching (tenant-scoped).
     """
     import base64
     from fastapi.responses import Response
@@ -345,15 +369,6 @@ async def get_company_logo(
     from app.core.config import settings
 
     target_tenant = tenant
-    if tenant_id:
-        try:
-            t_uuid = uuid.UUID(tenant_id)
-            t_res = await db.execute(select(Tenant).where(Tenant.id == t_uuid))
-            found = t_res.scalar_one_or_none()
-            if found:
-                target_tenant = found
-        except Exception:
-            pass
 
     # 1. Try MinIO S3
     if target_tenant.logo_s3_key:

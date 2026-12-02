@@ -46,19 +46,23 @@ class FinancialReportingService:
         total_debits = Decimal("0.00")
         total_credits = Decimal("0.00")
 
+        # AUD-PERF-06: Single GROUP BY aggregation instead of N+1 per-account queries
+        agg_stmt = select(
+            JournalLine.account_id,
+            func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
+            func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c"),
+        ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
+            JournalLine.tenant_id == tenant_id,
+            JournalEntry.entry_date <= target_date,
+            JournalEntry.status == "posted",
+        ).group_by(JournalLine.account_id)
+        agg_rows = (await session.execute(agg_stmt)).all()
+        sums_by_acc = {r.account_id: (r.d, r.c) for r in agg_rows}
+
         for acc in accounts:
-            sum_stmt = select(
-                func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
-                func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c")
-            ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
-                JournalLine.tenant_id == tenant_id,
-                JournalLine.account_id == acc.id,
-                JournalEntry.entry_date <= target_date,
-                JournalEntry.status == "posted"
-            )
-            row = (await session.execute(sum_stmt)).one()
-            d_sum = FinancialReportingService.bankers_round(row.d)
-            c_sum = FinancialReportingService.bankers_round(row.c)
+            raw_d, raw_c = sums_by_acc.get(acc.id, (Decimal("0.00"), Decimal("0.00")))
+            d_sum = FinancialReportingService.bankers_round(raw_d)
+            c_sum = FinancialReportingService.bankers_round(raw_c)
 
             # Normal balance computation
             if acc.normal_balance == "debit":
@@ -124,24 +128,28 @@ class FinancialReportingService:
         total_revenue = Decimal("0.00")
         total_expense = Decimal("0.00")
 
+        # AUD-PERF-06: Single GROUP BY aggregation for P&L
+        conds = [
+            JournalLine.tenant_id == tenant_id,
+            JournalEntry.status == "posted",
+            JournalEntry.entry_date <= end_date,
+        ]
+        if from_date:
+            conds.append(JournalEntry.entry_date >= from_date)
+
+        agg_stmt = select(
+            JournalLine.account_id,
+            func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
+            func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c"),
+        ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
+            and_(*conds)
+        ).group_by(JournalLine.account_id)
+        sums_by_acc = {r.account_id: (r.d, r.c) for r in (await session.execute(agg_stmt)).all()}
+
         for acc in accounts:
-            conds = [
-                JournalLine.tenant_id == tenant_id,
-                JournalLine.account_id == acc.id,
-                JournalEntry.status == "posted",
-                JournalEntry.entry_date <= end_date
-            ]
-            if from_date:
-                conds.append(JournalEntry.entry_date >= from_date)
-
-            sum_stmt = select(
-                func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
-                func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c")
-            ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(and_(*conds))
-
-            row = (await session.execute(sum_stmt)).one()
-            d_sum = FinancialReportingService.bankers_round(row.d)
-            c_sum = FinancialReportingService.bankers_round(row.c)
+            raw_d, raw_c = sums_by_acc.get(acc.id, (Decimal("0.00"), Decimal("0.00")))
+            d_sum = FinancialReportingService.bankers_round(raw_d)
+            c_sum = FinancialReportingService.bankers_round(raw_c)
 
             if acc.type == "revenue":
                 net_rev = c_sum - d_sum
@@ -235,19 +243,23 @@ class FinancialReportingService:
         total_liabilities = Decimal("0.00")
         total_equity = Decimal("0.00")
 
+        # AUD-PERF-06: Single GROUP BY aggregation instead of N+1 per-account queries
+        agg_stmt = select(
+            JournalLine.account_id,
+            func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
+            func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c"),
+        ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
+            JournalLine.tenant_id == tenant_id,
+            JournalEntry.entry_date <= target_date,
+            JournalEntry.status == "posted",
+        ).group_by(JournalLine.account_id)
+        agg_rows = (await session.execute(agg_stmt)).all()
+        sums_by_acc = {r.account_id: (r.d, r.c) for r in agg_rows}
+
         for acc in accounts:
-            sum_stmt = select(
-                func.coalesce(func.sum(JournalLine.debit_amount), Decimal("0.00")).label("d"),
-                func.coalesce(func.sum(JournalLine.credit_amount), Decimal("0.00")).label("c")
-            ).join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id).where(
-                JournalLine.tenant_id == tenant_id,
-                JournalLine.account_id == acc.id,
-                JournalEntry.entry_date <= target_date,
-                JournalEntry.status == "posted"
-            )
-            row = (await session.execute(sum_stmt)).one()
-            d_sum = FinancialReportingService.bankers_round(row.d)
-            c_sum = FinancialReportingService.bankers_round(row.c)
+            raw_d, raw_c = sums_by_acc.get(acc.id, (Decimal("0.00"), Decimal("0.00")))
+            d_sum = FinancialReportingService.bankers_round(raw_d)
+            c_sum = FinancialReportingService.bankers_round(raw_c)
 
             if acc.type == "asset":
                 # Normal balance debit; contra-assets (like Accumulated Dep) have normal balance credit

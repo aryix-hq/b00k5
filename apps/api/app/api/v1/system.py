@@ -49,30 +49,18 @@ async def get_optional_tenant(
     x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
     db: AsyncSession = Depends(get_db)
 ) -> Optional[Tenant]:
-    if token:
-        user = await get_current_user(token=token, db=db)
-        return await get_current_tenant(
-            request=request,
-            x_tenant_id=x_tenant_id,
-            token=token,
-            current_user=user,
-            db=db
-        )
-    if x_tenant_id:
-        try:
-            from app.core.database import set_tenant_context
-            tid = uuid.UUID(x_tenant_id)
-            await set_tenant_context(db, tid)
-            res = await db.execute(select(Tenant).where(Tenant.id == tid))
-            t = res.scalar_one_or_none()
-            if t:
-                return t
-        except HTTPException:
-            raise
-        except Exception:
-            pass
-    res = await db.execute(select(Tenant).limit(1))
-    return res.scalar_one_or_none()
+    """Resolves tenant strictly from authenticated JWT/cookie context; never falls back unauthenticated."""
+    effective_token = token or (request.cookies.get("b00k5_token") if request else None)
+    if not effective_token:
+        return None
+    user = await get_current_user(request=request, token=effective_token, db=db)
+    return await get_current_tenant(
+        request=request,
+        x_tenant_id=x_tenant_id,
+        token=effective_token,
+        current_user=user,
+        db=db
+    )
 
 
 @router.get("/health")
@@ -165,14 +153,16 @@ async def trigger_database_backup(
 @router.get("/backup-logs", response_model=List[BackupLogResponse])
 async def list_database_backup_logs(
     limit: int = Query(20, ge=1, le=100),
-    tenant: Optional[Tenant] = Depends(get_optional_tenant),
+    current_admin: User = Depends(require_super_admin_or_owner),
+    tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Returns the recent audit logs of database backups scoped to the active tenant.
+    AUD-SEC-05: Requires authenticated owner/super_admin and tenant context.
     """
     query = select(DatabaseBackupLog)
-    if tenant:
+    if not getattr(current_admin, "is_super_admin", False) or tenant:
         query = query.where(DatabaseBackupLog.tenant_id == tenant.id)
     query = query.order_by(desc(DatabaseBackupLog.created_at)).limit(limit)
     res = await db.execute(query)
@@ -214,10 +204,11 @@ class RestoreCheckpointRequest(BaseModel):
 
 @router.get("/backup/snapshots")
 async def list_backup_snapshots(
-    current_admin: User = Depends(require_super_admin_or_owner)
+    current_admin: User = Depends(require_super_admin)
 ):
     """
     Lists all encrypted database backup snapshots stored in the MinIO checkpoint bucket.
+    AUD-SEC-09: Restricted to platform Super Administrators.
     """
     return DatabaseBackupManager.list_minio_checkpoints()
 
@@ -245,7 +236,7 @@ async def create_minio_checkpoint(
 @router.post("/backup/restore")
 async def restore_minio_checkpoint(
     payload: RestoreCheckpointRequest,
-    current_admin: User = Depends(require_super_admin_or_owner)
+    current_admin: User = Depends(require_super_admin)
 ):
     """
     Restores database from an encrypted MinIO checkpoint after passing the 7-Point Staging Gate.
@@ -257,7 +248,9 @@ async def restore_minio_checkpoint(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Snapshot object key is required."
             )
-        result = DatabaseBackupManager.restore_from_minio_checkpoint(
+        import asyncio
+        result = await asyncio.to_thread(
+            DatabaseBackupManager.restore_from_minio_checkpoint,
             object_key=target,
             decryption_secret=payload.secret
         )
@@ -273,7 +266,7 @@ async def restore_minio_checkpoint(
 
 @router.get("/telemetry")
 async def get_system_telemetry(
-    current_admin: User = Depends(require_super_admin_or_owner),
+    current_admin: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """

@@ -225,7 +225,9 @@ class GSTR2BReconciler:
 
             # Attempt 1: Exact match on (Supplier GSTIN + Normalized Invoice Number)
             if (s_gst, num_norm) in books_map:
-                matched_exp = books_map[(s_gst, num_norm)]
+                cand_1 = books_map[(s_gst, num_norm)]
+                if cand_1.id not in matched_expense_ids:
+                    matched_exp = cand_1
 
             # Attempt 2: Fallback match on Supplier GSTIN + Total Amount tolerance (within ₹1.00)
             if not matched_exp and s_gst in books_by_gstin:

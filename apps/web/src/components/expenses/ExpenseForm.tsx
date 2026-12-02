@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Receipt, User, Building2, UploadCloud, AlertCircle, CheckCircle2, ShieldCheck, FileCheck, IndianRupee, Calendar } from 'lucide-react';
+import { getApiBase } from '@/lib/api';
 
 export const STANDARD_EXPENSE_CATEGORIES = [
   '[4010] Cloud Infrastructure & Hosting (AWS/GCP)',
@@ -94,7 +95,7 @@ export function ExpenseForm() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/directors`, { headers })
+      fetch(`${getApiBase()}/api/v1/compliance/directors`, { headers })
         .then(r => r.ok ? r.json() : null)
         .then(data => {
           if (data && Array.isArray(data.directors) && data.directors.length > 0) {
@@ -105,7 +106,7 @@ export function ExpenseForm() {
         .catch(() => {});
 
       // Check Mandatory Document Gate Status
-      fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/statutory-profile`, { headers })
+      fetch(`${getApiBase()}/api/v1/vault/statutory-profile`, { headers })
         .then(r => r.ok ? r.json() : null)
         .then(prof => {
           if (prof) {
@@ -202,7 +203,7 @@ export function ExpenseForm() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/scan-bill`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/scan-bill`, {
         method: 'POST',
         headers,
         body: fd
@@ -314,7 +315,7 @@ export function ExpenseForm() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload)

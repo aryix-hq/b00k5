@@ -980,6 +980,8 @@ async def list_expenses(
     paid_personally: Optional[bool] = None,
     settlement_status: Optional[str] = None,
     director_name: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_any_employee),
     db: AsyncSession = Depends(get_db)
 ):
@@ -1000,7 +1002,7 @@ async def list_expenses(
         stmt = stmt.where(Expense.settlement_status == settlement_status)
     if director_name:
         stmt = stmt.where(Expense.director_name.ilike(f"%{director_name}%"))
-    stmt = stmt.order_by(Expense.expense_date.desc(), Expense.created_at.desc())
+    stmt = stmt.order_by(Expense.expense_date.desc(), Expense.created_at.desc()).limit(limit).offset(offset)
     res = await db.execute(stmt)
     expenses = res.scalars().all()
 

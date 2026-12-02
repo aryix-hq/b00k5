@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from app.api.deps import get_db, get_current_tenant, get_current_user
+from app.core.iam import require_owner
 from app.models.tenant import Tenant, User
 HAVE_FASTAPI = True
 
@@ -40,15 +41,19 @@ async def upload_document_endpoint(
     file: UploadFile = File(...),
     category: str = Form("statements"),
     document_date: Optional[str] = Form(None),
-    tenant_id: Optional[str] = Form(None),
+    tenant: Tenant = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
     db: Optional[AsyncSession] = Depends(get_db) if HAVE_FASTAPI else None
 ):
     """
     Uploads a document to local MinIO storage (<100ms), records entry in cloud_sync_ledger,
     and queues Google Drive background sync daemon.
+    AUD-SEC-03: Requires authenticated tenant context and scopes s3_key to tenant.id.
     """
     t0 = time.perf_counter()
-    file_bytes = await file.read()
+    file_bytes = await file.read(50 * 1024 * 1024 + 1)
+    if len(file_bytes) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 50 MB size limit")
     raw_name = file.filename or "unnamed_document.pdf"
     from app.services.bank_parser import validate_uploaded_document_safety
     safety = validate_uploaded_document_safety(raw_name, file_bytes, file.content_type)
@@ -59,9 +64,9 @@ async def upload_document_endpoint(
     # 1. Determine target S3 bucket
     bucket = BUCKET_MAP.get(category.lower(), settings.BUCKET_STATEMENTS)
     
-    # Generate unique S3 object key
+    # Generate unique tenant-scoped S3 object key
     doc_uuid = uuid.uuid4()
-    s3_key = f"{category.lower()}/{doc_uuid}_{file_name}"
+    s3_key = f"{tenant.id}/{category.lower()}/{doc_uuid}_{file_name}"
     
     # 2. Persist to MinIO (<100ms requirement)
     object_name, sha256_hash, file_size = storage_manager.save_document(
@@ -93,7 +98,7 @@ async def upload_document_endpoint(
     presigned_url = storage_manager.generate_presigned_url(bucket, s3_key)
 
     sync_id = uuid.uuid4()
-    t_id = uuid.UUID(tenant_id) if tenant_id else uuid.uuid4()
+    t_id = tenant.id
 
     # 5. Record in cloud_sync_ledger if DB session is active
     if db:
@@ -156,11 +161,21 @@ async def get_presigned_url_endpoint(
     Generates a secure presigned download URL for an authorized tenant object.
     Enforces authentication and tenant isolation boundaries (SEC-01).
     """
+    allowed_buckets = set(BUCKET_MAP.values()) | {settings.BUCKET_VAULT, "b00k5-vault", "b00k5-signed"}
+    if bucket not in allowed_buckets:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Invalid or restricted storage bucket."
+        )
+    if ".." in object_name or "\\" in object_name:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Invalid path traversal characters in object key."
+        )
     tenant_str = str(tenant.id)
-    user_role = (getattr(current_user, "role", "") or "").lower()
     is_super_admin = bool(getattr(current_user, "is_super_admin", False))
     if not is_super_admin:
-        if not object_name.startswith(f"{tenant_str}/") and f"/{tenant_str}/" not in object_name and tenant_str not in object_name:
+        if not object_name.startswith(f"{tenant_str}/"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied: You do not have permission to generate presigned URLs for objects outside your company vault."
@@ -214,7 +229,8 @@ def is_tenant_gdrive_configured(tenant: Tenant) -> bool:
     gdrive_cfg = (tenant.statutory_profile or {}).get("gdrive_config", {})
     if not gdrive_cfg:
         return False
-    sa_json = gdrive_cfg.get("service_account_json")
+    from app.core.security import decrypt_secret
+    sa_json = decrypt_secret(gdrive_cfg.get("service_account_json"))
     if sa_json:
         try:
             import json
@@ -241,18 +257,22 @@ async def get_gdrive_sync_dashboard(
     """
     is_configured = is_tenant_gdrive_configured(tenant)
 
-    # Query sync ledger records
-    stmt = select(CloudSyncLedger).where(CloudSyncLedger.tenant_id == tenant.id)
-    res = await db.execute(stmt)
-    records = res.scalars().all()
+    # Query sync ledger counts via SQL GROUP BY (RES-PERF-02: avoid loading all rows)
+    from sqlalchemy import func
+    from app.models.cloud_sync import CloudSyncLedger
+    from app.models.vault import DocumentVault
+    status_counts = dict((await db.execute(
+        select(CloudSyncLedger.status, func.count(CloudSyncLedger.id))
+        .where(CloudSyncLedger.tenant_id == tenant.id)
+        .group_by(CloudSyncLedger.status)
+    )).all())
+    total_synced = int(status_counts.get("synced", 0)) if is_configured else 0
+    pending_sync = int(status_counts.get("pending", 0)) + int(status_counts.get("queued", 0))
+    failed_sync = int(status_counts.get("failed", 0))
 
-    total_synced = sum(1 for r in records if r.status == 'synced') if is_configured else 0
-    pending_sync = sum(1 for r in records if r.status in ('pending', 'queued'))
-    failed_sync = sum(1 for r in records if r.status == 'failed')
-
-    # Also count vault documents
-    vault_stmt = select(DocumentVault).where(DocumentVault.tenant_id == tenant.id)
-    vault_docs = (await db.execute(vault_stmt)).scalars().all()
+    vault_count = (await db.execute(
+        select(func.count(DocumentVault.id)).where(DocumentVault.tenant_id == tenant.id)
+    )).scalar() or 0
 
     # Canonical hierarchy for current tenant
     from app.core.fiscal_year import get_financial_year
@@ -278,13 +298,20 @@ async def get_gdrive_sync_dashboard(
             "remote_storage_backend": "Not Configured (Upload Service Account JSON)",
             "tenant_id": str(tenant.id),
             "legal_name": tenant.legal_name,
-            "total_documents_in_vault": len(vault_docs),
+            "total_documents_in_vault": vault_count,
             "total_files_synced": 0,
             "pending_sync": 0,
             "failed_sync": 0,
             "canonical_hierarchy": hierarchy,
             "recent_syncs": []
         }
+
+    recent_records = (await db.execute(
+        select(CloudSyncLedger)
+        .where(CloudSyncLedger.tenant_id == tenant.id)
+        .order_by(CloudSyncLedger.created_at.desc())
+        .limit(10)
+    )).scalars().all()
 
     return {
         "status": "connected",
@@ -295,7 +322,7 @@ async def get_gdrive_sync_dashboard(
         "remote_storage_backend": "Google Drive API v3 (Multi-tenant hierarchy)",
         "tenant_id": str(tenant.id),
         "legal_name": tenant.legal_name,
-        "total_documents_in_vault": len(vault_docs),
+        "total_documents_in_vault": vault_count,
         "total_files_synced": total_synced,
         "pending_sync": pending_sync,
         "failed_sync": failed_sync,
@@ -309,23 +336,26 @@ async def get_gdrive_sync_dashboard(
                 "sha256": r.sha256_checksum,
                 "synced_at": r.synced_at.isoformat() if r.synced_at else r.created_at.isoformat()
             }
-            for r in records[:10]
+            for r in recent_records
         ]
     }
 
 def get_tenant_gdrive_client(tenant: Tenant) -> GoogleDriveSyncClient:
+    from app.core.security import decrypt_secret
     gdrive_cfg = (tenant.statutory_profile or {}).get("gdrive_config", {})
     auth_type = gdrive_cfg.get("auth_type", "service_account")
-    sa_json = gdrive_cfg.get("service_account_json")
+    sa_json = decrypt_secret(gdrive_cfg.get("service_account_json"))
+    oauth2_refresh_token = decrypt_secret(gdrive_cfg.get("oauth2_refresh_token"))
+    oauth2_client_secret = decrypt_secret(gdrive_cfg.get("oauth2_client_secret"))
     root_folder_id = gdrive_cfg.get("root_folder_id")
 
     # If OAuth2 credentials are configured or selected, give them precedence over Service Account
-    if (auth_type == "oauth2" or not sa_json) and gdrive_cfg.get("oauth2_refresh_token") and gdrive_cfg.get("oauth2_client_id"):
+    if (auth_type == "oauth2" or not sa_json) and oauth2_refresh_token and gdrive_cfg.get("oauth2_client_id"):
         return GoogleDriveSyncClient(
             oauth2_token=gdrive_cfg.get("oauth2_token"),
-            oauth2_refresh_token=gdrive_cfg.get("oauth2_refresh_token"),
+            oauth2_refresh_token=oauth2_refresh_token,
             oauth2_client_id=gdrive_cfg.get("oauth2_client_id"),
-            oauth2_client_secret=gdrive_cfg.get("oauth2_client_secret"),
+            oauth2_client_secret=oauth2_client_secret,
             root_folder_id=root_folder_id
         )
 
@@ -335,12 +365,12 @@ def get_tenant_gdrive_client(tenant: Tenant) -> GoogleDriveSyncClient:
             sa_json = json.dumps(sa_json)
         return GoogleDriveSyncClient(service_account_json=sa_json, root_folder_id=root_folder_id)
 
-    if gdrive_cfg.get("oauth2_refresh_token") and gdrive_cfg.get("oauth2_client_id"):
+    if oauth2_refresh_token and gdrive_cfg.get("oauth2_client_id"):
         return GoogleDriveSyncClient(
             oauth2_token=gdrive_cfg.get("oauth2_token"),
-            oauth2_refresh_token=gdrive_cfg.get("oauth2_refresh_token"),
+            oauth2_refresh_token=oauth2_refresh_token,
             oauth2_client_id=gdrive_cfg.get("oauth2_client_id"),
-            oauth2_client_secret=gdrive_cfg.get("oauth2_client_secret"),
+            oauth2_client_secret=oauth2_client_secret,
             root_folder_id=root_folder_id
         )
 
@@ -611,7 +641,8 @@ async def get_gdrive_config(
     Only reports configured=True when valid credentials have been uploaded.
     """
     gdrive_cfg = (tenant.statutory_profile or {}).get("gdrive_config", {})
-    sa_json = gdrive_cfg.get("service_account_json")
+    from app.core.security import decrypt_secret
+    sa_json = decrypt_secret(gdrive_cfg.get("service_account_json"))
     client_email = gdrive_cfg.get("client_email", "")
     project_id = gdrive_cfg.get("project_id", "")
     if sa_json:
@@ -649,9 +680,10 @@ async def get_gdrive_config(
 @router.post("/gdrive-config")
 async def save_gdrive_config(
     payload: dict,
-    tenant: Tenant = Depends(get_current_tenant),
+    ctx = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
+    tenant = ctx.tenant
     """
     Saves Google Drive Service Account JSON or OAuth2 credentials for the tenant.
     Validates private key and provisions the root directory hierarchy.
@@ -694,14 +726,15 @@ async def save_gdrive_config(
         if not client_email or not sa_data.get("private_key"):
             raise HTTPException(status_code=400, detail="Service Account JSON missing 'client_email' or 'private_key'")
 
-    # Update tenant statutory profile
+    from app.core.security import encrypt_secret
+    raw_sa_str = sa_json if isinstance(sa_json, str) else json.dumps(sa_json) if sa_json else None
     statutory_profile = dict(tenant.statutory_profile or {})
     statutory_profile["gdrive_config"] = {
         "auth_type": auth_type,
-        "service_account_json": sa_json if isinstance(sa_json, str) else json.dumps(sa_json) if sa_json else None,
+        "service_account_json": encrypt_secret(raw_sa_str),
         "oauth2_client_id": oauth2_client_id,
-        "oauth2_client_secret": oauth2_client_secret,
-        "oauth2_refresh_token": oauth2_refresh_token,
+        "oauth2_client_secret": encrypt_secret(oauth2_client_secret),
+        "oauth2_refresh_token": encrypt_secret(oauth2_refresh_token),
         "root_folder": root_folder,
         "root_folder_id": root_folder_id,
         "client_email": client_email,
@@ -948,6 +981,7 @@ def is_tenant_s3_mirror_configured(tenant: Tenant) -> bool:
 
 def get_tenant_s3_mirror_client(tenant: Tenant) -> Optional[S3RemoteMirrorClient]:
     """Instantiates S3RemoteMirrorClient from tenant's statutory_profile."""
+    from app.core.security import decrypt_secret
     cfg = (tenant.statutory_profile or {}).get("s3_mirror_config", {})
     if not cfg or not cfg.get("endpoint") or not cfg.get("access_key_id") or not cfg.get("secret_access_key"):
         return None
@@ -956,7 +990,7 @@ def get_tenant_s3_mirror_client(tenant: Tenant) -> Optional[S3RemoteMirrorClient
     return S3RemoteMirrorClient(
         endpoint=cfg.get("endpoint"),
         access_key=cfg.get("access_key_id"),
-        secret_key=cfg.get("secret_access_key"),
+        secret_key=decrypt_secret(cfg.get("secret_access_key")),
         bucket_name=cfg.get("bucket_name"),
         region=cfg.get("region", "auto"),
         secure=cfg.get("secure", True),
@@ -1029,9 +1063,10 @@ async def get_s3_mirror_config(
 @router.post("/s3-config")
 async def save_s3_mirror_config(
     payload: dict,
-    tenant: Tenant = Depends(get_current_tenant),
+    ctx = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
+    tenant = ctx.tenant
     """
     Saves and activates Cloudflare R2 / AWS S3 off-site mirror configuration.
     Validates credentials with a live canary read/write test before saving.
@@ -1058,6 +1093,13 @@ async def save_s3_mirror_config(
             status_code=400,
             detail="Endpoint URL, Bucket Name, Access Key ID, and Secret Access Key are required."
         )
+
+    from app.core.security import encrypt_secret, decrypt_secret, validate_external_s3_endpoint
+    try:
+        endpoint = validate_external_s3_endpoint(endpoint)
+    except ValueError as ssrf_err:
+        raise HTTPException(status_code=400, detail=str(ssrf_err))
+    secret_access_key = decrypt_secret(secret_access_key)
 
     # Initialize client and run test
     client = S3RemoteMirrorClient(
@@ -1088,7 +1130,7 @@ async def save_s3_mirror_config(
         "region": region,
         "root_prefix": root_prefix,
         "access_key_id": access_key_id,
-        "secret_access_key": secret_access_key,
+        "secret_access_key": encrypt_secret(secret_access_key),
         "status": "connected",
         "retention_policy": effective_retention,
         "storage_usage": existing_cfg.get("storage_usage", {}),
@@ -1133,6 +1175,13 @@ async def test_s3_mirror_connection(
             status_code=400,
             detail="Missing required S3 credentials. Provide endpoint, bucket, access key, and secret key."
         )
+
+    from app.core.security import decrypt_secret, validate_external_s3_endpoint
+    try:
+        endpoint = validate_external_s3_endpoint(endpoint)
+    except ValueError as ssrf_err:
+        raise HTTPException(status_code=400, detail=str(ssrf_err))
+    secret_access_key = decrypt_secret(secret_access_key)
 
     client = S3RemoteMirrorClient(
         endpoint=endpoint,

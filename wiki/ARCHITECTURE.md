@@ -2,7 +2,7 @@
 
 > **Custodian**: System Architect & Staff Engineer (`@architect`)  
 > **Status**: Living Architectural Specification (Post-Audit Hardening)  
-> **Last Synchronized**: 2026-11-20  
+> **Last Synchronized**: 2026-12-02  
 
 This document serves as the single source of truth for `b00k5` system topology, domain boundaries, data pipelines, API contracts, and security perimeters.
 
@@ -13,7 +13,7 @@ This document serves as the single source of truth for `b00k5` system topology, 
 ```mermaid
 flowchart TD
     subgraph Client_Layer["Client & UI Tier"]
-        Browser["Next.js 15 App Router GUI (Port 3000)"]
+        Browser["Next.js 14 App Router GUI (Port 3000)"]
         CA_Portal["Auditor & Yearbook Review Views"]
     end
 
@@ -92,3 +92,230 @@ flowchart TD
 | `b00k5-statements` | Monthly bank statement PDFs, CSVs, and ASCII feeds | Immutable once verified & reconciled |
 | `b00k5-signed` | Digitally signed Board Minutes, Secretarial resolutions | PKCS#7 / PAdES-B-B cryptographic signatures |
 | `b00k5-statutory` | Compiled 1-Click Auditor Dossier ZIP packages | SHA-256 manifest sealed, Cloudflare R2 mirrored |
+
+
+---
+
+## API Route Inventory (INV-DOC-03 Verified)
+
+- `GET /accept-invite`
+- `GET /accounts`
+- `GET /admin/create-tenant`
+- `GET /admin/{tenant_id}`
+- `GET /admin/{tenant_id}/archive`
+- `GET /advance-tax/challan`
+- `GET /advance-tax/challan-packet`
+- `GET /advance-tax/forecast`
+- `GET /annual-statutory-filings`
+- `GET /annual-statutory-filings/upload`
+- `GET /api/v1/auth/login`
+- `GET /api/v1/invoices`
+- `GET /api/v1/users`
+- `GET /api/v1/users/{id}`
+- `GET /audit-log`
+- `GET /auto-inspect-document`
+- `GET /backup-database`
+- `GET /backup-logs`
+- `GET /backup/checkpoint`
+- `GET /backup/restore`
+- `GET /backup/snapshots`
+- `GET /balance-sheet`
+- `GET /batch-allocate`
+- `GET /calculate`
+- `GET /cash-flow`
+- `GET /categories`
+- `GET /challans`
+- `GET /checkpoint`
+- `GET /company-profile`
+- `GET /contacts`
+- `GET /contacts/{contact_id}`
+- `GET /contractor-payments`
+- `GET /contractor-payments/export/bank-cms`
+- `GET /contractor-payments/quick-pay`
+- `GET /contractor-payments/{payment_id}/accrue`
+- `GET /contractor-payments/{payment_id}/disburse`
+- `GET /contractor-payments/{payment_id}/strike-off`
+- `GET /contractors`
+- `GET /contractors/{contractor_id}`
+- `GET /contractors/{contractor_id}/form-16a`
+- `GET /contractors/{contractor_id}/form-16a/pdf`
+- `GET /contracts`
+- `GET /dashboard`
+- `GET /deductions`
+- `GET /delete`
+- `GET /depreciation-runs`
+- `GET /directors`
+- `GET /disclosures`
+- `GET /documents`
+- `GET /download-document/{doc_code}`
+- `GET /dpt3-declaration`
+- `GET /employees`
+- `GET /employees/{employee_id}`
+- `GET /employees/{employee_id}/form-16`
+- `GET /employees/{employee_id}/form-16/pdf`
+- `GET /employees/{employee_id}/salary-structure`
+- `GET /entries`
+- `GET /entries/audit-adjustment`
+- `GET /evaluate-bm-cadence`
+- `GET /events`
+- `GET /expenses`
+- `GET /export-auditor-pack`
+- `GET /export-auditor-pack/download`
+- `GET /export-auditor-package`
+- `GET /export/gstr-1`
+- `GET /files`
+- `GET /fiscal-calendar`
+- `GET /fiscal-year/lifecycle`
+- `GET /fiscal-year/transition-stage`
+- `GET /fiscal-years`
+- `GET /form26q-export`
+- `GET /gdrive-config`
+- `GET /gdrive-connect-google`
+- `GET /gdrive-disconnect`
+- `GET /gdrive-download-archive`
+- `GET /gdrive-files`
+- `GET /gdrive-status`
+- `GET /gdrive-sync-all`
+- `GET /gdrive-test-connection`
+- `GET /gdrive-upload`
+- `GET /generate-document`
+- `GET /generate-letterhead`
+- `GET /google/login`
+- `GET /gst-threshold-status`
+- `GET /gst/challans`
+- `GET /gst/forecast`
+- `GET /gst/pmt06-packet`
+- `GET /gst/record-challan`
+- `GET /gstr2b/reconcile`
+- `GET /gstr2b/upload`
+- `GET /health`
+- `GET /healthz`
+- `GET /hsn-catalog`
+- `GET /import`
+- `GET /import/parse`
+- `GET /inspect-identifier`
+- `GET /invite`
+- `GET /items`
+- `GET /items/{item_id}`
+- `GET /journals`
+- `GET /lines/{line_id}/allocate-suspense`
+- `GET /lines/{line_id}/confirm-match`
+- `GET /lines/{line_id}/route-to-suspense`
+- `GET /lines/{line_id}/unreconcile`
+- `GET /llp/form11`
+- `GET /llp/form8`
+- `GET /llp/generate-resolution`
+- `GET /loans`
+- `GET /login`
+- `GET /logo`
+- `GET /logout`
+- `GET /logs`
+- `GET /lookup-cin/{cin}`
+- `GET /me`
+- `GET /meetings`
+- `GET /meetings/{id}/sign-dsc`
+- `GET /members`
+- `GET /members/{membership_id}`
+- `GET /minio-checkpoint`
+- `GET /minio-snapshots`
+- `GET /my-companies`
+- `GET /my-payslips`
+- `GET /next-number`
+- `GET /payslips/{payslip_id}`
+- `GET /pending-justifications`
+- `GET /presigned-url`
+- `GET /profit-and-loss`
+- `GET /razorpay/import`
+- `GET /razorpay/parse`
+- `GET /reconcile-all`
+- `GET /record-challan`
+- `GET /register`
+- `GET /registry`
+- `GET /remove-logo`
+- `GET /reports/schedule-iii-balance-sheet`
+- `GET /request-digest`
+- `GET /restore`
+- `GET /reverse-calculate`
+- `GET /roles-matrix`
+- `GET /run-depreciation`
+- `GET /runs`
+- `GET /runs/{run_id}`
+- `GET /runs/{run_id}/calculate`
+- `GET /runs/{run_id}/export/bank-cms`
+- `GET /runs/{run_id}/export/epfo-ecr`
+- `GET /runs/{run_id}/export/esic`
+- `GET /runs/{run_id}/export/pt`
+- `GET /runs/{run_id}/lock-and-post-accrual`
+- `GET /runs/{run_id}/payslips`
+- `GET /runs/{run_id}/post-disbursement`
+- `GET /s3-config`
+- `GET /s3-disconnect`
+- `GET /s3-prune-backups`
+- `GET /s3-retention-policy`
+- `GET /s3-sync-all`
+- `GET /s3-test-connection`
+- `GET /s3-usage`
+- `GET /salary-structures`
+- `GET /scan-bill`
+- `GET /scan-invoice`
+- `GET /schedule-ii-summary`
+- `GET /schedule-iii-balance-sheet`
+- `GET /sec40a3/audit`
+- `GET /sec40a3/evaluate`
+- `GET /send-notification/{email}`
+- `GET /settle-reimbursement`
+- `GET /share-certificates`
+- `GET /sign-document`
+- `GET /sign-hash`
+- `GET /smart-ingest`
+- `GET /snapshots`
+- `GET /statements`
+- `GET /statements/{statement_id}`
+- `GET /statements/{statement_id}/file`
+- `GET /statements/{statement_id}/reconcile`
+- `GET /status`
+- `GET /statutory-anchor/anchors`
+- `GET /statutory-anchor/calibrate-and-lock`
+- `GET /statutory-anchor/record`
+- `GET /statutory-anchor/variance-radar`
+- `GET /statutory-documents-status`
+- `GET /statutory-dossier/stream`
+- `GET /statutory-dossier/upload`
+- `GET /statutory-dossier/year-dossier`
+- `GET /statutory-profile`
+- `GET /submit-signature`
+- `GET /summary`
+- `GET /switch-tenant`
+- `GET /sync-gl`
+- `GET /sync-status/{sync_id}`
+- `GET /tax-declarations`
+- `GET /telemetry`
+- `GET /trial-balance`
+- `GET /trigger`
+- `GET /update-company-profile`
+- `GET /upload`
+- `GET /upload-logo`
+- `GET /upload-statement`
+- `GET /uploadfile`
+- `GET /uqc-catalog`
+- `GET /users`
+- `GET /users/me`
+- `GET /users/me/items`
+- `GET /users/{membership_id}`
+- `GET /verify-document`
+- `GET /verify-signature`
+- `GET /wizard`
+- `GET /year-end-close`
+- `GET /yearbook-summary`
+- `GET /{document_id}`
+- `GET /{document_id}/download`
+- `GET /{event_id}/complete`
+- `GET /{expense_id}`
+- `GET /{expense_id}/audit-logs`
+- `GET /{expense_id}/receipt`
+- `GET /{invoice_id}`
+- `GET /{invoice_id}/download`
+- `GET /{invoice_id}/einvoice`
+- `GET /{invoice_id}/generate-irn`
+- `GET /{invoice_id}/pdf`
+- `GET /{invoice_id}/strike-off`

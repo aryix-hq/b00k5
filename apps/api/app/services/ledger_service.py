@@ -43,20 +43,47 @@ class LedgerService:
         return acc
 
     @staticmethod
+    async def _assert_period_open(session: AsyncSession, tenant_id: uuid.UUID, entry_date: date) -> None:
+        """AUD-BIZ-01: Enforces fiscal period lock on all GL posting paths."""
+        from app.models.tenant import Tenant
+        from app.models.ledger import FiscalYear
+        from app.services.period_close_engine import PeriodCloseEngine
+        tenant_obj = (await session.execute(select(Tenant).where(Tenant.id == tenant_id))).scalar_one_or_none()
+        if tenant_obj:
+            PeriodCloseEngine.verify_period_is_open(tenant_obj, entry_date)
+        closed_fy_res = await session.execute(
+            select(FiscalYear).where(
+                FiscalYear.tenant_id == tenant_id,
+                FiscalYear.is_closed == True,
+                FiscalYear.start_date <= entry_date,
+                FiscalYear.end_date >= entry_date,
+            )
+        )
+        if closed_fy_res.scalar_one_or_none():
+            raise PermissionError(
+                f"Period Lockout Error: Entry date {entry_date} falls inside a closed FiscalYear."
+            )
+
+    @staticmethod
     async def post_invoice_journal(
         session: AsyncSession,
         invoice: Invoice,
         created_by_user_id: Optional[uuid.UUID] = None
     ) -> JournalEntry:
         """
-        Creates a balanced double-entry journal entry for an issued Tax Invoice:
-        DR 1020 Trade Receivables     = Grand Total
-        CR 3010 Operating Revenue     = Subtotal
-        CR 2050 Output CGST           = CGST Total (if intra-state)
-        CR 2051 Output SGST           = SGST Total (if intra-state)
-        CR 2052 Output IGST           = IGST Total (if inter-state)
+        Creates a balanced double-entry journal entry for an issued Tax Invoice (or Credit Note):
+        Tax Invoice / Debit Note:
+          DR 1020 Trade Receivables     = Grand Total
+          CR 3010 Operating Revenue     = Subtotal
+          CR 2050/2051/2052 Output GST  = Tax Totals
+        Credit Note (reverses revenue & output tax):
+          CR 1020 Trade Receivables     = Grand Total
+          DR 3010 Operating Revenue     = Subtotal
+          DR 2050/2051/2052 Output GST  = Tax Totals
         """
         tenant_id = invoice.tenant_id
+        await LedgerService._assert_period_open(session, tenant_id, invoice.issue_date)
+        is_credit_note = getattr(invoice, "type", "tax_invoice") == "credit_note"
 
         # Fetch or auto-provision required Schedule III accounts
         ar_acc = await LedgerService.ensure_account(session, tenant_id, "1020", "Trade Receivables (Sundry Debtors)", "asset", "accounts_receivable", "debit")
@@ -81,35 +108,35 @@ class LedgerService:
         await session.flush()
 
         lines = []
-        # 1. DR Accounts Receivable
+        # 1. Accounts Receivable (DR for invoice, CR for credit note)
         lines.append(JournalLine(
             journal_entry_id=entry.id,
             tenant_id=tenant_id,
             account_id=ar_acc.id,
-            debit_amount=invoice.grand_total,
-            credit_amount=Decimal("0.00"),
-            description=f"Debtor claim for Inv #{invoice.invoice_number}"
+            debit_amount=Decimal("0.00") if is_credit_note else invoice.grand_total,
+            credit_amount=invoice.grand_total if is_credit_note else Decimal("0.00"),
+            description=f"{'Credit note' if is_credit_note else 'Debtor claim'} for Inv #{invoice.invoice_number}"
         ))
 
-        # 2. CR Operating Revenue
+        # 2. Operating Revenue (CR for invoice, DR for credit note)
         lines.append(JournalLine(
             journal_entry_id=entry.id,
             tenant_id=tenant_id,
             account_id=rev_acc.id,
-            debit_amount=Decimal("0.00"),
-            credit_amount=invoice.subtotal,
-            description=f"Revenue recognized for Inv #{invoice.invoice_number}"
+            debit_amount=invoice.subtotal if is_credit_note else Decimal("0.00"),
+            credit_amount=Decimal("0.00") if is_credit_note else invoice.subtotal,
+            description=f"{'Revenue reversal' if is_credit_note else 'Revenue recognized'} for Inv #{invoice.invoice_number}"
         ))
 
-        # 3. CR Output GST Tax accounts
+        # 3. Output GST Tax accounts (CR for invoice, DR for credit note)
         if invoice.is_interstate and invoice.igst_total > Decimal("0.00") and igst_acc:
             lines.append(JournalLine(
                 journal_entry_id=entry.id,
                 tenant_id=tenant_id,
                 account_id=igst_acc.id,
-                debit_amount=Decimal("0.00"),
-                credit_amount=invoice.igst_total,
-                description=f"Output IGST collected on Inv #{invoice.invoice_number}"
+                debit_amount=invoice.igst_total if is_credit_note else Decimal("0.00"),
+                credit_amount=Decimal("0.00") if is_credit_note else invoice.igst_total,
+                description=f"Output IGST on Inv #{invoice.invoice_number}"
             ))
         else:
             if invoice.cgst_total > Decimal("0.00") and cgst_acc:
@@ -117,18 +144,18 @@ class LedgerService:
                     journal_entry_id=entry.id,
                     tenant_id=tenant_id,
                     account_id=cgst_acc.id,
-                    debit_amount=Decimal("0.00"),
-                    credit_amount=invoice.cgst_total,
-                    description=f"Output CGST collected on Inv #{invoice.invoice_number}"
+                    debit_amount=invoice.cgst_total if is_credit_note else Decimal("0.00"),
+                    credit_amount=Decimal("0.00") if is_credit_note else invoice.cgst_total,
+                    description=f"Output CGST on Inv #{invoice.invoice_number}"
                 ))
             if invoice.sgst_total > Decimal("0.00") and sgst_acc:
                 lines.append(JournalLine(
                     journal_entry_id=entry.id,
                     tenant_id=tenant_id,
                     account_id=sgst_acc.id,
-                    debit_amount=Decimal("0.00"),
-                    credit_amount=invoice.sgst_total,
-                    description=f"Output SGST collected on Inv #{invoice.invoice_number}"
+                    debit_amount=invoice.sgst_total if is_credit_note else Decimal("0.00"),
+                    credit_amount=Decimal("0.00") if is_credit_note else invoice.sgst_total,
+                    description=f"Output SGST on Inv #{invoice.invoice_number}"
                 ))
 
         # Verify balanced entry (sum of debits == sum of credits)
@@ -155,6 +182,7 @@ class LedgerService:
         CR 1020 Trade Receivables (Sundry Debtors) = Grand Total
         """
         tenant_id = invoice.tenant_id
+        await LedgerService._assert_period_open(session, tenant_id, invoice.issue_date)
         bank_acc = await LedgerService.ensure_account(session, tenant_id, "1010", "Bank Current Account (HDFC Bank)", "asset", "bank", "debit")
         ar_acc = await LedgerService.ensure_account(session, tenant_id, "1020", "Trade Receivables (Sundry Debtors)", "asset", "accounts_receivable", "debit")
         fee_acc = await LedgerService.ensure_account(session, tenant_id, "4030", "Payment Gateway & Bank Wire Charges", "expense", "bank_charges", "debit")
@@ -221,6 +249,26 @@ class LedgerService:
         Creates an immutable, strictly balanced double-entry Journal Entry with explicit row-locking
         and mathematical verification: Sum(Debits) - Sum(Credits) = 0.
         """
+        # AUD-BIZ-01: Enforce fiscal period lock before posting any journal entry
+        from app.models.tenant import Tenant
+        from app.models.ledger import FiscalYear
+        from app.services.period_close_engine import PeriodCloseEngine
+        tenant_obj = (await session.execute(select(Tenant).where(Tenant.id == tenant_id))).scalar_one_or_none()
+        if tenant_obj:
+            PeriodCloseEngine.verify_period_is_open(tenant_obj, payload.entry_date)
+        closed_fy_res = await session.execute(
+            select(FiscalYear).where(
+                FiscalYear.tenant_id == tenant_id,
+                FiscalYear.is_closed == True,
+                FiscalYear.start_date <= payload.entry_date,
+                FiscalYear.end_date >= payload.entry_date,
+            )
+        )
+        if closed_fy_res.scalar_one_or_none():
+            raise PermissionError(
+                f"Period Lockout Error: Entry date {payload.entry_date} falls inside a closed FiscalYear."
+            )
+
         # Validate zero-sum balance
         total_debits = sum(line.debit_amount for line in payload.lines)
         total_credits = sum(line.credit_amount for line in payload.lines)

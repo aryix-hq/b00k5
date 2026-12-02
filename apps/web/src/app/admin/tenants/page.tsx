@@ -25,6 +25,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 interface Company {
   id: string;
@@ -99,13 +100,12 @@ export default function TenantDirectoryPage() {
         localStorage.setItem('b00k5_legal_name', company.legal_name);
         if (company.cin) localStorage.setItem('b00k5_cin', company.cin);
         document.cookie = `b00k5_active_tenant_id=${res.active_tenant_id}; path=/; max-age=2592000; SameSite=Lax`;
-        document.cookie = `b00k5_token=${res.access_token}; path=/; max-age=2592000; SameSite=Lax`;
         router.push('/dashboard');
         router.refresh();
       }
     } catch (err: any) {
       console.error('Tenant switch failed:', err);
-      alert(err.message || 'Failed to switch company.');
+      showToast(err.message || 'Failed to switch company.', 'error');
     } finally {
       setSwitchingId(null);
     }
@@ -139,7 +139,7 @@ export default function TenantDirectoryPage() {
     );
     if (promptConfirm !== company.legal_name) {
       if (promptConfirm !== null) {
-        alert('Company name did not match. Deletion cancelled.');
+        showToast('Company name did not match. Deletion cancelled.');
       }
       return;
     }
@@ -161,7 +161,7 @@ export default function TenantDirectoryPage() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCompany.legal_name || !newCompany.pan) {
-      alert('Legal Name and PAN are mandatory.');
+      showToast('Legal Name and PAN are mandatory.');
       return;
     }
 

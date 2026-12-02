@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 import { BatchDropzone } from '@/components/upload/BatchDropzone';
 
 interface BankLine {
@@ -615,7 +615,7 @@ export default function BankReconciliationPage() {
 
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/reconciliation/upload-statement`, {
+      const res = await fetch(`${getApiBase()}/api/v1/reconciliation/upload-statement`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`

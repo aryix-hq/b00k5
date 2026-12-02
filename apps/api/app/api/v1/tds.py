@@ -84,6 +84,8 @@ async def list_tds_deductions(
     quarter: Optional[str] = Query(None, description="Q1, Q2, Q3, Q4"),
     section: Optional[str] = Query(None, description="194C, 194J, etc."),
     status: Optional[str] = Query(None, description="PENDING_DEPOSIT, DEPOSITED"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_any_employee),
     db: AsyncSession = Depends(get_db)
 ):
@@ -100,7 +102,7 @@ async def list_tds_deductions(
     if status:
         query = query.where(TDSDeduction.status == status.upper())
 
-    query = query.order_by(desc(TDSDeduction.deduction_date), desc(TDSDeduction.created_at))
+    query = query.order_by(desc(TDSDeduction.deduction_date), desc(TDSDeduction.created_at)).limit(limit).offset(offset)
     res = await db.execute(query)
     return list(res.scalars().all())
 
@@ -146,6 +148,8 @@ async def record_tds_challan(
 async def list_tds_challans(
     fiscal_year: Optional[str] = Query(None),
     quarter: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_any_employee),
     db: AsyncSession = Depends(get_db)
 ):
@@ -158,7 +162,7 @@ async def list_tds_challans(
     if quarter:
         query = query.where(TDSChallan.quarter == quarter.upper())
 
-    query = query.order_by(desc(TDSChallan.payment_date))
+    query = query.order_by(desc(TDSChallan.payment_date)).limit(limit).offset(offset)
     res = await db.execute(query)
     challans = res.scalars().all()
 

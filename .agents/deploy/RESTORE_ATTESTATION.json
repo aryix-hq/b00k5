@@ -1,12 +1,12 @@
 {
-  "attestation_id": "BCDR-RESTORE-9A8452D89CED",
-  "timestamp_utc": "2026-11-20T05:39:49.034453Z",
+  "attestation_id": "BCDR-RESTORE-3B64BB86073D",
+  "timestamp_utc": "2026-12-02T06:14:50.467203Z",
   "engine": "PostgreSQL 16 Custom Archive (pg_dump -Fc)",
   "cipher": "AES-256-GCM (AEAD Nonce 96-bit, Tag 128-bit)",
-  "archive_filename": "b00k5_backup_global_tenant_2026-11-20_053949.sql.gz.enc",
+  "archive_filename": "b00k5_backup_global_tenant_2026-12-02_061450.sql.gz.enc",
   "encrypted_size_bytes": 526344,
   "raw_dump_size_bytes": 721042,
-  "sha256_manifest": "704053d9c7b30be902a71192dc2b58e67644381f0cbf26492dad0b63c9cdfc21",
+  "sha256_manifest": "83c910b44560b938afc532f391a0e5adb1e9351d84e7f134dacadee998f89ebd",
   "pgdmp_magic_verified": true,
   "gates_verified": [
     "Gate 0: Incomplete Upload Rejection",

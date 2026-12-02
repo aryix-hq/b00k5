@@ -35,7 +35,9 @@ import Link from 'next/link';
 import { Sidebar } from '@/components/Sidebar';
 import { Navbar } from '@/components/Navbar';
 import { fetchApi } from '@/lib/api';
+import { formatIndianDateTime } from '@/lib/date-utils';
 import { GoogleDriveSyncView } from '@/components/storage/GoogleDriveSyncView';
+import { showToast } from '@/lib/toast';
 
 interface BackupLog {
   id: string;
@@ -191,10 +193,10 @@ function IntegrationsContent() {
           max_backup_age_days: 30
         })
       });
-      alert(res.message || 'Retention policy saved.');
+      showToast(res.message || 'Retention policy saved.');
       await fetchS3Config();
     } catch (err: any) {
-      alert(err.message || 'Failed to save retention policy.');
+      showToast(err.message || 'Failed to save retention policy.');
     } finally {
       setSavingRetention(false);
     }
@@ -208,10 +210,10 @@ function IntegrationsContent() {
         method: 'POST'
       });
       setPruneResult(res.prune_details || { pruned_count: 0, reclaimed_mb: 0 });
-      alert(res.message || 'Backups pruned successfully.');
+      showToast(res.message || 'Backups pruned successfully.');
       await fetchS3Config();
     } catch (err: any) {
-      alert(err.message || 'Failed to prune backups.');
+      showToast(err.message || 'Failed to prune backups.');
     } finally {
       setPruningBackups(false);
     }
@@ -425,7 +427,7 @@ function IntegrationsContent() {
   const handleExecuteRestore = async () => {
     if (!targetSnapshot) return;
     if (!restoreSecret.trim()) {
-      alert('Administrator password is required to authorize database restore.');
+      showToast('Administrator password is required to authorize database restore.');
       return;
     }
 
@@ -1041,7 +1043,7 @@ function IntegrationsContent() {
                     {logs[0]?.filename || 'No recent backup'}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1">
-                    {logs[0]?.created_at ? new Date(logs[0].created_at).toLocaleString() : 'N/A'}
+                    {logs[0]?.created_at ? formatIndianDateTime(logs[0].created_at) : 'N/A'}
                   </div>
                 </div>
               </div>
@@ -1108,7 +1110,7 @@ function IntegrationsContent() {
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right text-slate-400">
-                              {new Date(log.created_at).toLocaleString()}
+                              {formatIndianDateTime(log.created_at)}
                             </td>
                           </tr>
                         ))}
@@ -1206,7 +1208,7 @@ function IntegrationsContent() {
                               {snap.object_key}
                             </td>
                             <td className="px-4 py-3 text-slate-400">
-                              {snap.last_modified ? new Date(snap.last_modified).toLocaleString() : 'N/A'}
+                              {snap.last_modified ? formatIndianDateTime(snap.last_modified) : 'N/A'}
                             </td>
                             <td className="px-4 py-3 text-right">
                               <button
@@ -1260,7 +1262,7 @@ function IntegrationsContent() {
                   <div className="flex justify-between">
                     <span className="text-slate-500">Timestamp:</span>
                     <span className="font-mono text-slate-400">
-                      {targetSnapshot.last_modified ? new Date(targetSnapshot.last_modified).toLocaleString() : 'N/A'}
+                      {targetSnapshot.last_modified ? formatIndianDateTime(targetSnapshot.last_modified) : 'N/A'}
                     </span>
                   </div>
                 </div>

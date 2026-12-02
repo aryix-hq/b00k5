@@ -47,12 +47,17 @@ async def create_contact(
     ctx: IAMContext = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
+    gstin_clean = payload.gstin.strip().upper() if payload.gstin else None
+    if gstin_clean:
+        from app.services.gst_calculator import validate_gstin_checksum
+        if not validate_gstin_checksum(gstin_clean):
+            raise HTTPException(status_code=400, detail=f"Invalid GSTIN format or checksum: {gstin_clean}")
     contact = Contact(
         tenant_id=ctx.tenant.id,
         name=payload.name,
         is_customer=payload.is_customer,
         is_vendor=payload.is_vendor,
-        gstin=payload.gstin.strip().upper() if payload.gstin else None,
+        gstin=gstin_clean,
         pan=payload.pan.strip().upper() if payload.pan else None,
         state_code=payload.state_code.strip(),
         billing_address=payload.billing_address,
@@ -68,12 +73,15 @@ async def create_contact(
 @router.get("/contacts", response_model=List[ContactResponse])
 async def list_contacts(
     is_customer: Optional[bool] = None,
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Contact).where(Contact.tenant_id == ctx.tenant.id)
     if is_customer is not None:
         stmt = stmt.where(Contact.is_customer == is_customer)
+    stmt = stmt.limit(min(max(limit, 1), 500)).offset(max(offset, 0))
     res = await db.execute(stmt)
     return res.scalars().all()
 
@@ -334,6 +342,8 @@ async def create_invoice(
 @router.get("/", response_model=List[InvoiceResponse])
 async def list_invoices(
     fy: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -349,7 +359,7 @@ async def list_invoices(
             stmt = stmt.where(Invoice.issue_date >= fy_start, Invoice.issue_date <= fy_end)
         except Exception:
             pass
-    stmt = stmt.order_by(Invoice.created_at.desc())
+    stmt = stmt.order_by(Invoice.created_at.desc()).limit(limit).offset(offset)
     res = await db.execute(stmt)
     return res.scalars().all()
 
@@ -1781,7 +1791,7 @@ async def get_invoice_einvoice(
         supplier_gstin=inv.tenant.gstin or "",
         recipient_gstin=inv.contact.gstin or "URP",
         document_type="INV",
-        fiscal_year="2026-27",
+        fiscal_year=get_indian_fiscal_year(inv.issue_date),
         grand_total=inv.grand_total,
         einvoice_payload=inv.einvoice_payload or {}
     )

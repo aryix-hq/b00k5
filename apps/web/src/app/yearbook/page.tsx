@@ -31,11 +31,12 @@ import {
   Zap,
   CreditCard
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 import Link from 'next/link';
 import { ScheduleIIIViewer } from '@/components/yearbook/ScheduleIIIViewer';
 import { AdvanceTaxGauges } from '@/components/yearbook/AdvanceTaxGauges';
 import { QuickPayFreelancerModal } from '@/components/payroll/QuickPayFreelancerModal';
+import { showToast } from '@/lib/toast';
 
 interface ExpenseItem {
   id: string;
@@ -230,7 +231,7 @@ export default function YearBookPage() {
       setInvoiceActionBanner(`Invoice ${invNum} successfully struck off and reversed in ledger (${res.reversal_journal || 'Reversal JV posted'}). Outward revenue updated.`);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to strike off invoice');
+      showToast(err.message || 'Failed to strike off invoice');
     } finally {
       setStrikingOffInvId(null);
     }
@@ -245,7 +246,7 @@ export default function YearBookPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/${invId}/download${token ? `?token=${encodeURIComponent(token)}` : ''}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${getApiBase()}/api/v1/invoices/${invId}/download${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -262,7 +263,7 @@ export default function YearBookPage() {
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
     } catch (err: any) {
-      alert(err.message || 'Error downloading invoice PDF');
+      showToast(err.message || 'Error downloading invoice PDF');
     } finally {
       setDownloadingInvId(null);
     }
@@ -331,7 +332,7 @@ export default function YearBookPage() {
 
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/reconciliation/upload-statement`, {
+      const res = await fetch(`${getApiBase()}/api/v1/reconciliation/upload-statement`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd
@@ -356,10 +357,10 @@ export default function YearBookPage() {
         setPdfPassword('');
       } else {
         const err = await res.json();
-        alert(err.detail?.message || err.detail || 'Upload failed');
+        showToast(err.detail?.message || err.detail || 'Upload failed');
       }
     } catch (err: any) {
-      alert(err.message || 'Upload failed');
+      showToast(err.message || 'Upload failed');
     } finally {
       setUploadingStatement(false);
     }
@@ -373,7 +374,7 @@ export default function YearBookPage() {
     fd.append('file', file);
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/expenses/scan-bill`, {
+      const res = await fetch(`${getApiBase()}/api/v1/expenses/scan-bill`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd
@@ -396,10 +397,10 @@ export default function YearBookPage() {
         });
         setShowAddExpenseModal(true);
       } else {
-        alert(data.detail?.message || data.detail || 'Failed to scan bill');
+        showToast(data.detail?.message || data.detail || 'Failed to scan bill');
       }
     } catch (err: any) {
-      alert(err.message || 'Error scanning bill');
+      showToast(err.message || 'Error scanning bill');
     } finally {
       setScanningBill(false);
     }
@@ -473,7 +474,7 @@ export default function YearBookPage() {
         setExpenses(mapped);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to record expense');
+      showToast(err.message || 'Failed to record expense');
     } finally {
       setCreatingExpense(false);
     }
@@ -495,7 +496,7 @@ export default function YearBookPage() {
 
     try {
       const token = localStorage.getItem('b00k5_token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/annual-statutory-filings/upload`, {
+      const res = await fetch(`${getApiBase()}/api/v1/vault/annual-statutory-filings/upload`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd
@@ -1607,7 +1608,7 @@ export default function YearBookPage() {
                             <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
                               {isVerified && docObj?.id && (
                                 <a
-                                  href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docObj.id}/download`}
+                                  href={`${getApiBase()}/api/v1/vault/${docObj.id}/download`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition border border-slate-700"

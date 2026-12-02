@@ -21,9 +21,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
+_BRIDGE_ALLOWED_ORIGINS = {
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+}
+
 def verify_bridge_token(x_bridge_token: Optional[str] = Header(None, alias="X-Bridge-Token")):
     """
-    Enforces authorization check when BRIDGE_AUTH_TOKEN is configured in environment.
+    Enforces authorization check when BRIDGE_AUTH_TOKEN is configured in environment
+    or when running outside explicit B00K5_DEV_DSC_MOCK=true mode.
     Prevents unauthorized local processes from abusing USB token signing.
     """
     expected = os.environ.get("BRIDGE_AUTH_TOKEN")
@@ -33,6 +40,11 @@ def verify_bridge_token(x_bridge_token: Optional[str] = Header(None, alias="X-Br
                 status_code=401,
                 detail="Unauthorized: Missing or invalid X-Bridge-Token header"
             )
+    elif os.environ.get("B00K5_DEV_DSC_MOCK", "false").lower() != "true":
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: BRIDGE_AUTH_TOKEN must be configured when hardware signing is active"
+        )
     return True
 
 # Enforce strict origin checking to prevent malicious web tabs from reaching localhost signer
@@ -198,6 +210,18 @@ def sign_hash_with_token(request: SignRequest):
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    if origin and origin not in _BRIDGE_ALLOWED_ORIGINS:
+        await websocket.close(code=1008, reason="Forbidden Origin")
+        return
+    expected = os.environ.get("BRIDGE_AUTH_TOKEN")
+    ws_token = websocket.headers.get("x-bridge-token") or websocket.query_params.get("token")
+    if expected and (not ws_token or ws_token.strip() != expected.strip()):
+        await websocket.close(code=1008, reason="Unauthorized")
+        return
+    if not expected and os.environ.get("B00K5_DEV_DSC_MOCK", "false").lower() != "true":
+        await websocket.close(code=1008, reason="Unauthorized: BRIDGE_AUTH_TOKEN required")
+        return
     await websocket.accept()
     logger.info("WebSocket client connected to hardware bridge.")
     try:
@@ -210,10 +234,14 @@ async def websocket_endpoint(websocket: WebSocket):
                 pin = data.get("pin")
                 hash_hex = data.get("document_sha256_hex")
                 try:
+                    if not pin or not hash_hex:
+                        raise ValueError("Missing 'pin' or 'document_sha256_hex'")
                     res = sign_hash_with_token(SignRequest(pin=pin, document_sha256_hex=hash_hex))
                     await websocket.send_json({"event": "signed", "payload": res})
                 except HTTPException as he:
                     await websocket.send_json({"event": "error", "code": he.status_code, "detail": he.detail})
+                except Exception as ve:
+                    await websocket.send_json({"event": "error", "code": 400, "detail": str(ve)})
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected.")
 

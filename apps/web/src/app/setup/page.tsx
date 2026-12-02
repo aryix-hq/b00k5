@@ -20,7 +20,7 @@ import {
   Lock,
   ExternalLink
 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, getApiBase } from '@/lib/api';
 
 interface DocumentCheck {
   name: string;
@@ -89,7 +89,7 @@ export default function SetupWizard() {
     formData.append('doc_type', docType);
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/verify-document`, {
+      const res = await fetch(`${getApiBase()}/api/v1/setup/verify-document`, {
         method: 'POST',
         body: formData,
       });
@@ -285,7 +285,7 @@ export default function SetupWizard() {
               vData.append('document_name', fObj.name);
             }
 
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/upload`, {
+            await fetch(`${getApiBase()}/api/v1/vault/upload`, {
               method: 'POST',
               headers: {
                 Authorization: `Bearer ${token}`,

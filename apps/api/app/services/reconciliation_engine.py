@@ -322,9 +322,12 @@ class ReconciliationEngine:
                     if je.id in matched_gl_ids:
                         continue
                     if jl.credit_amount == line.withdrawal_amount:
-                        matched_je = je
-                        matched_gl_ids.add(je.id)
-                        break
+                        date_ok = abs((je.entry_date - line.transaction_date).days) <= 5
+                        ref_ok = bool(line.reference_number and line.reference_number in f"{je.narration or ''} {je.entry_number or ''}")
+                        if date_ok or ref_ok:
+                            matched_je = je
+                            matched_gl_ids.add(je.id)
+                            break
 
                 if matched_je:
                     line.matched_journal_entry_id = matched_je.id
@@ -453,9 +456,12 @@ class ReconciliationEngine:
                     if je.id in matched_gl_ids:
                         continue
                     if jl.debit_amount == line.deposit_amount:
-                        matched_je = je
-                        matched_gl_ids.add(je.id)
-                        break
+                        date_ok = abs((je.entry_date - line.transaction_date).days) <= 5
+                        ref_ok = bool(line.reference_number and line.reference_number in f"{je.narration or ''} {je.entry_number or ''}")
+                        if date_ok or ref_ok:
+                            matched_je = je
+                            matched_gl_ids.add(je.id)
+                            break
 
                 if matched_je:
                     line.matched_journal_entry_id = matched_je.id

@@ -45,7 +45,9 @@ def extract_code_routes(code_dir: str) -> set:
                         for m in matches:
                             route = m[0] or m[1]
                             if route and not route.startswith("/test"):
-                                routes.add(route.rstrip("/"))
+                                clean_r = route.rstrip("/")
+                                if clean_r:
+                                    routes.add(clean_r)
                 except Exception:
                     pass
     return routes

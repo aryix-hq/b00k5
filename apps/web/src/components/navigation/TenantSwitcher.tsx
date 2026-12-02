@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Building2, ChevronDown, Check, Shield, User, Briefcase, Plus, Loader2 } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 export interface CompanySummary {
   id: string;
@@ -107,7 +108,7 @@ export function TenantSwitcher() {
       }
     } catch (err: any) {
       console.error('Failed to switch company:', err);
-      alert(err.message || 'Could not switch company context');
+      showToast(err.message || 'Could not switch company context');
       setSwitching(false);
     }
   };

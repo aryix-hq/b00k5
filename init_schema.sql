@@ -757,12 +757,20 @@ CREATE TABLE IF NOT EXISTS database_backup_logs (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS idx_database_backup_logs_tenant_created ON database_backup_logs(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_status_date ON journal_entries(tenant_id, status, entry_date);
+CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_ref ON journal_entries(tenant_id, reference_type, reference_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_tenant_issue_date ON invoices(tenant_id, issue_date);
+CREATE INDEX IF NOT EXISTS idx_expenses_tenant_date ON expenses(tenant_id, expense_date);
+CREATE INDEX IF NOT EXISTS idx_bank_lines_matched_je ON bank_statement_lines(matched_journal_entry_id);
+
 -- ============================================================================
 -- 8. ROW-LEVEL SECURITY (RLS) POLICIES (FINDING B: COMPLETE FORCE RLS)
 -- ============================================================================
 
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE fiscal_years ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chart_of_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE journal_entries ENABLE ROW LEVEL SECURITY;
@@ -784,6 +792,7 @@ ALTER TABLE database_backup_logs ENABLE ROW LEVEL SECURITY;
 -- Enforce RLS even for table owners on ALL tenant-scoped tables
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 ALTER TABLE tenant_users FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenant_invitations FORCE ROW LEVEL SECURITY;
 ALTER TABLE fiscal_years FORCE ROW LEVEL SECURITY;
 ALTER TABLE chart_of_accounts FORCE ROW LEVEL SECURITY;
 ALTER TABLE journal_entries FORCE ROW LEVEL SECURITY;
@@ -809,6 +818,11 @@ CREATE POLICY tenant_isolation_tenants ON tenants
     WITH CHECK (id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
 CREATE POLICY tenant_isolation_tenant_users ON tenant_users
+    FOR ALL
+    USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
+CREATE POLICY tenant_isolation_tenant_invitations ON tenant_invitations
     FOR ALL
     USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
@@ -1661,6 +1675,18 @@ CREATE POLICY tenant_isolation_contractor_payments ON contractor_payments
     FOR ALL
     USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
+-- ============================================================================
+-- AUD-PERF-09: Composite & Foreign-Key Performance Indexes
+-- ============================================================================
+CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_status_date ON journal_entries(tenant_id, status, entry_date);
+CREATE INDEX IF NOT EXISTS idx_journal_entries_tenant_ref ON journal_entries(tenant_id, reference_type, reference_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_tenant_issue_date ON invoices(tenant_id, issue_date);
+CREATE INDEX IF NOT EXISTS idx_invoices_contact ON invoices(contact_id);
+CREATE INDEX IF NOT EXISTS idx_expenses_tenant_date ON expenses(tenant_id, expense_date);
+CREATE INDEX IF NOT EXISTS idx_expenses_tenant_employee ON expenses(tenant_id, employee_id);
+CREATE INDEX IF NOT EXISTS idx_bank_lines_matched_je ON bank_statement_lines(matched_journal_entry_id);
+CREATE INDEX IF NOT EXISTS idx_db_backup_logs_tenant_created ON database_backup_logs(tenant_id, created_at DESC);
 
 -- Grant table, sequence, and function privileges to non-superuser application role b00k5_app
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO b00k5_app;

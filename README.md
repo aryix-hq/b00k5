@@ -3,7 +3,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg)](https://fastapi.tiangolo.com/)
-[![Next.js 15](https://img.shields.io/badge/Next.js-15_App_Router-black.svg)](https://nextjs.org/)
+[![Next.js 14](https://img.shields.io/badge/Next.js-14_App_Router-black.svg)](https://nextjs.org/)
 [![Docker Compose v2](https://img.shields.io/badge/Docker_Compose-v2-2496ED.svg)](https://docs.docker.com/compose/)
 [![CI: Passing](https://img.shields.io/badge/CI-Passing-brightgreen.svg)](.github/workflows/ci.yml)
 [![Zero-Mock Tested](https://img.shields.io/badge/Tests-Zero--Mock_Verified-success.svg)](tests/)
@@ -90,7 +90,7 @@ Comprehensive architecture, schema, API, operational, and legal guides are avail
 
 ### Universal One-Line Automated Installer
 
-Deploy the complete sovereign stack (Next.js 15, FastAPI, PostgreSQL 16, Redis 7, MinIO S3, Celery OCR Workers, Hardware DSC Bridge) locally or on cloud VPS in a single command:
+Deploy the complete sovereign stack (Next.js 14, FastAPI, PostgreSQL 16, Redis 7, MinIO S3, Celery OCR Workers, Hardware DSC Bridge) locally or on cloud VPS in a single command:
 
 #### Linux, macOS & Cloud VPS (Bash / Curl):
 ```bash
@@ -125,7 +125,7 @@ docker exec -it b00k5_api python /app/scripts/create_admin.py
 
 | Service | Endpoint URL | Authentication | Description |
 | :--- | :--- | :--- | :--- |
-| **Web Application** | [http://localhost:3000](http://localhost:3000) | Initialized via Step 4 | Next.js 15 App Router GUI |
+| **Web Application** | [http://localhost:3000](http://localhost:3000) | Initialized via Step 4 | Next.js 14 App Router GUI |
 | **FastAPI Core Engine** | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive Swagger UI / JWT | OpenAPI 3.1 REST APIs |
 | **MinIO Storage Console**| [http://localhost:9001](http://localhost:9001) | User: `minio_storage_admin` (in `.env`) | Sovereign S3 Document Vault |
 | **MinIO S3 API Endpoint**| [http://localhost:9000](http://localhost:9000) | S3 Compatible API | Binary object streaming |
@@ -225,7 +225,7 @@ cd apps/web && npx tsc --noEmit
 
 ## 🤝 Contributing & Community
 
-Contributions are welcomed! Please read our [Open-Source Strategy](docs/OPEN_SOURCE_STRATEGY.md) and review the [Developer Guidelines](.agents/rules/developer.md) before submitting pull requests.
+Contributions are welcomed! Please read our [Open-Source Strategy](docs/OPEN_SOURCE_STRATEGY.md) and review the [Team Operating Rules](AGENTS.md) before submitting pull requests.
 
 1. Fork the repository.
 2. Create a feature branch (`git checkout -b feature/statutory-module`).

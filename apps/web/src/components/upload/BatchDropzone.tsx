@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { UploadCloud, CheckCircle2, AlertTriangle, FileText, X, Loader2, RefreshCw, Lock, KeyRound } from 'lucide-react';
+import { getApiBase } from '@/lib/api';
 
 interface BatchFileItem {
   id: string;
@@ -115,8 +116,8 @@ export function BatchDropzone({
     }
 
     const endpoint = type === 'statements'
-      ? `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/batch/statements`
-      : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/batch/expenses`;
+      ? `${getApiBase()}/api/v1/batch/statements`
+      : `${getApiBase()}/api/v1/batch/expenses`;
 
     try {
       const token = typeof window !== 'undefined' ? localStorage.getItem('b00k5_token') : null;

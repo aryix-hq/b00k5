@@ -356,6 +356,8 @@ async def accept_invitation(
 
 @router.get("/members", response_model=List[MemberResponse])
 async def list_company_members(
+    limit: int = 100,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -367,6 +369,8 @@ async def list_company_members(
         .options(selectinload(TenantUser.user))
         .where(TenantUser.tenant_id == ctx.tenant.id, TenantUser.is_active == True)
         .order_by(TenantUser.is_primary.desc(), TenantUser.created_at.asc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     memberships = (await db.execute(stmt)).scalars().all()
 

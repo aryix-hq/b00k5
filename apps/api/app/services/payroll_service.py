@@ -38,40 +38,59 @@ class PayrollService:
         Returns the annualized tax amount (including 4% Health & Education Cess).
         """
         if regime == "new_115bac":
-            # New Tax Regime (Section 115BAC as per Budget 2024 / FY 2025-26 & 2026-27)
+            # New Tax Regime (Section 115BAC as per Finance Act 2025 / FY 2025-26 & 2026-27)
             # Standard Deduction: Rs 75,000
             std_deduction = Decimal("75000.00")
             taxable_income = max(Decimal("0.00"), projected_annual_gross - std_deduction)
 
-            # Section 87A Full Rebate if taxable income <= 7,00,000
-            if taxable_income <= Decimal("700000.00"):
+            # Section 87A Full Rebate if taxable income <= 12,00,000
+            if taxable_income <= Decimal("1200000.00"):
                 return Decimal("0.00")
 
-            # Progressive Slabs:
-            # 0 - 3,00,000: Nil
-            # 3,00,001 - 7,00,000: 5%
-            # 7,00,001 - 10,00,000: 10%
-            # 10,00,001 - 12,00,000: 15%
-            # 12,00,001 - 15,00,000: 20%
-            # Above 15,00,000: 30%
+            # Progressive Slabs (Finance Act 2025):
+            # 0 - 4,00,000: Nil
+            # 4,00,001 - 8,00,000: 5%
+            # 8,00,001 - 12,00,000: 10%
+            # 12,00,001 - 16,00,000: 15%
+            # 16,00,001 - 20,00,000: 20%
+            # 20,00,001 - 24,00,000: 25%
+            # Above 24,00,000: 30%
+            orig_taxable = taxable_income
             tax = Decimal("0.00")
-            if taxable_income > Decimal("1500000.00"):
-                tax += (taxable_income - Decimal("1500000.00")) * Decimal("0.30")
-                taxable_income = Decimal("1500000.00")
+            if taxable_income > Decimal("2400000.00"):
+                tax += (taxable_income - Decimal("2400000.00")) * Decimal("0.30")
+                taxable_income = Decimal("2400000.00")
+            if taxable_income > Decimal("2000000.00"):
+                tax += (taxable_income - Decimal("2000000.00")) * Decimal("0.25")
+                taxable_income = Decimal("2000000.00")
+            if taxable_income > Decimal("1600000.00"):
+                tax += (taxable_income - Decimal("1600000.00")) * Decimal("0.20")
+                taxable_income = Decimal("1600000.00")
             if taxable_income > Decimal("1200000.00"):
-                tax += (taxable_income - Decimal("1200000.00")) * Decimal("0.20")
+                tax += (taxable_income - Decimal("1200000.00")) * Decimal("0.15")
                 taxable_income = Decimal("1200000.00")
-            if taxable_income > Decimal("1000000.00"):
-                tax += (taxable_income - Decimal("1000000.00")) * Decimal("0.15")
-                taxable_income = Decimal("1000000.00")
-            if taxable_income > Decimal("700000.00"):
-                tax += (taxable_income - Decimal("700000.00")) * Decimal("0.10")
-                taxable_income = Decimal("700000.00")
-            if taxable_income > Decimal("300000.00"):
-                tax += (taxable_income - Decimal("300000.00")) * Decimal("0.05")
+            if taxable_income > Decimal("800000.00"):
+                tax += (taxable_income - Decimal("800000.00")) * Decimal("0.10")
+                taxable_income = Decimal("800000.00")
+            if taxable_income > Decimal("400000.00"):
+                tax += (taxable_income - Decimal("400000.00")) * Decimal("0.05")
+
+            # Section 87A Marginal Relief just above Rs 12,00,000
+            if orig_taxable > Decimal("1200000.00"):
+                tax = min(tax, orig_taxable - Decimal("1200000.00"))
+
+            # Surcharge tiers under Sec 115BAC (capped at 25%)
+            surcharge_rate = Decimal("0.00")
+            if orig_taxable > Decimal("20000000.00"):
+                surcharge_rate = Decimal("0.25")
+            elif orig_taxable > Decimal("10000000.00"):
+                surcharge_rate = Decimal("0.15")
+            elif orig_taxable > Decimal("5000000.00"):
+                surcharge_rate = Decimal("0.10")
+            tax_with_surcharge = tax * (Decimal("1.00") + surcharge_rate)
 
             # 4% Health & Education Cess
-            tax_with_cess = tax * Decimal("1.04")
+            tax_with_cess = tax_with_surcharge * Decimal("1.04")
             return round_curr(tax_with_cess)
 
         else:
@@ -184,7 +203,7 @@ class PayrollService:
 
         # 3. Employee State Insurance (ESI Act, 1948)
         # Wage ceiling is Rs 21,000 monthly gross
-        if employee.is_esi_eligible or gross_earnings <= Decimal("21000.00"):
+        if employee.is_esi_eligible and gross_earnings <= Decimal("21000.00"):
             emp_esi = round_curr(gross_earnings * Decimal("0.0075"))
             empr_esi = round_curr(gross_earnings * Decimal("0.0325"))
         else:
@@ -284,27 +303,41 @@ class PayrollService:
         import calendar
         _, total_days = calendar.monthrange(run.year, run.month)
 
-        for emp in employees:
-            # Fetch active salary structure
-            struct_stmt = select(SalaryStructure).where(
-                and_(
-                    SalaryStructure.employee_id == emp.id,
-                    SalaryStructure.is_active == True
+        # RES-PERF-01: Batch-load active SalaryStructure and EmployeeTaxDeclaration for all employees
+        emp_ids = [emp.id for emp in employees]
+        structures_by_emp: Dict[uuid.UUID, SalaryStructure] = {}
+        tax_decl_by_emp: Dict[uuid.UUID, EmployeeTaxDeclaration] = {}
+        if emp_ids:
+            all_structs = (await session.execute(
+                select(SalaryStructure).where(
+                    and_(
+                        SalaryStructure.employee_id.in_(emp_ids),
+                        SalaryStructure.is_active == True,
+                    )
+                ).order_by(SalaryStructure.effective_from.desc())
+            )).scalars().all()
+            for st in all_structs:
+                if st.employee_id not in structures_by_emp:
+                    structures_by_emp[st.employee_id] = st
+
+            all_tax_decls = (await session.execute(
+                select(EmployeeTaxDeclaration).where(
+                    and_(
+                        EmployeeTaxDeclaration.employee_id.in_(emp_ids),
+                        EmployeeTaxDeclaration.fiscal_year == run.fiscal_year,
+                    )
                 )
-            ).order_by(SalaryStructure.effective_from.desc())
-            struct_res = await session.execute(struct_stmt)
-            structure = struct_res.scalars().first()
+            )).scalars().all()
+            for td in all_tax_decls:
+                if td.employee_id not in tax_decl_by_emp:
+                    tax_decl_by_emp[td.employee_id] = td
+
+        for emp in employees:
+            structure = structures_by_emp.get(emp.id)
             if not structure:
                 continue
 
-            # Fetch tax declaration if exists
-            tax_stmt = select(EmployeeTaxDeclaration).where(
-                and_(
-                    EmployeeTaxDeclaration.employee_id == emp.id,
-                    EmployeeTaxDeclaration.fiscal_year == run.fiscal_year
-                )
-            )
-            tax_decl = (await session.execute(tax_stmt)).scalars().first()
+            tax_decl = tax_decl_by_emp.get(emp.id)
 
             # Default full month (30/31 days) unless LOP specified
             paid_days = Decimal(str(total_days))
@@ -741,12 +774,13 @@ class PayrollService:
             uan = emp.uan_number.strip()
             name = f"{emp.first_name} {emp.last_name}".strip().upper()
             gross = int(round(float(p.gross_earnings)))
+            pf_base = int(round(float((p.basic_earned or Decimal("0.00")) + (p.da_earned or Decimal("0.00")))))
 
             if emp.is_pf_capped:
                 proration = float(p.paid_days) / float(p.total_days) if p.total_days > 0 else 1.0
-                epf_wage = min(gross, int(round(15000.0 * proration)))
+                epf_wage = min(pf_base, int(round(15000.0 * proration)))
             else:
-                epf_wage = gross
+                epf_wage = pf_base
 
             eps_wage = epf_wage
             edli_wage = epf_wage
@@ -957,20 +991,14 @@ class PayrollService:
 
         final_tds = tot_tds if tot_tds > Decimal("0.00") else annual_tax
 
-        q_amt = round_curr(final_tds / Decimal("4"))
         quarters = [
-            {"quarter": "Q1 (Apr - Jun)", "receipt_no": f"TDS-Q1-{str(employee_id)[:5]}", "amount_deducted": float(q_amt), "amount_deposited": float(q_amt)},
-            {"quarter": "Q2 (Jul - Sep)", "receipt_no": f"TDS-Q2-{str(employee_id)[:5]}", "amount_deducted": float(q_amt), "amount_deposited": float(q_amt)},
-            {"quarter": "Q3 (Oct - Dec)", "receipt_no": f"TDS-Q3-{str(employee_id)[:5]}", "amount_deducted": float(q_amt), "amount_deposited": float(q_amt)},
-            {"quarter": "Q4 (Jan - Mar)", "receipt_no": f"TDS-Q4-{str(employee_id)[:5]}", "amount_deducted": float(final_tds - (q_amt * Decimal('3'))), "amount_deposited": float(final_tds - (q_amt * Decimal('3')))},
-        ]
+            {"quarter": "Q1 (Apr - Jun)", "receipt_no": "PENDING TRACES SYNC", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
+        ] if final_tds > Decimal("0.00") else []
 
-        tenant_name = tenant.legal_name if tenant else "Acme Technologies Private Limited"
-        tenant_pan = tenant.pan if tenant else "AAACA1234A"
-        tenant_tan = (tenant.statutory_profile or {}).get("tan") if tenant else None
-        if not tenant_tan:
-            tenant_tan = f"BLR{tenant_pan[:4]}123A"
-        tenant_addr = tenant.registered_office if tenant else "Bangalore, Karnataka, India"
+        tenant_name = tenant.legal_name if tenant else "Company"
+        tenant_pan = tenant.pan if tenant else "N/A"
+        tenant_tan = ((tenant.statutory_profile or {}).get("tan") or "N/A") if tenant else "N/A"
+        tenant_addr = (tenant.registered_office or "N/A") if tenant else "N/A"
 
         return {
             "employee_id": str(employee_id),
@@ -1390,16 +1418,19 @@ class PayrollService:
             contractor = (await session.execute(stmt)).scalars().first()
 
         if not contractor:
-            if not pan or len(pan) != 10:
-                rand_num = f"{random.randint(1000, 9999)}"
-                pan = f"AAAPF{rand_num}Z"
+            has_valid_pan = bool(pan and len(pan) == 10)
+            if not has_valid_pan:
+                pan = None
 
             code_suffix = re.sub(r'[^A-Za-z0-9]', '', cleaned_name)[:4].upper() or "FLC"
             code = f"FLC-{code_suffix}-{random.randint(100, 999)}"
             email = str(data.email) if data.email else f"{re.sub(r'[^a-zA-Z0-9]', '', cleaned_name.lower()) or 'freelancer'}@b00k5.local"
 
             tds_sec = data.service_type if data.service_type in ["194J_TECH", "194J_PROF", "194C"] else "194J_TECH"
-            if tds_sec == "194J_TECH":
+            if not has_valid_pan:
+                # Section 206AA: mandatory 20% TDS when PAN is unavailable
+                default_rate = Decimal("20.00")
+            elif tds_sec == "194J_TECH":
                 default_rate = Decimal("2.00")
             elif tds_sec == "194J_PROF":
                 default_rate = Decimal("10.00")
@@ -1428,9 +1459,12 @@ class PayrollService:
             session.add(contractor)
             await session.flush()
 
-        # 2. Determine TDS Rate & Amounts
+        # 2. Determine TDS Rate & Amounts (enforce 20% Sec 206AA if PAN missing)
         sec = data.service_type or "194J_TECH"
-        if sec == "194J_TECH":
+        contractor_pan_ok = bool(getattr(contractor, "pan_number", None) and len(contractor.pan_number.strip()) == 10)
+        if not contractor_pan_ok and sec != "NO_TDS":
+            rate = Decimal("20.00")
+        elif sec == "194J_TECH":
             rate = Decimal("2.00")
         elif sec == "194J_PROF":
             rate = Decimal("10.00")
@@ -1798,15 +1832,23 @@ class PayrollService:
         stmt_t = select(Tenant).where(Tenant.id == contractor.tenant_id)
         tenant = (await session.execute(stmt_t)).scalars().first()
 
+        from app.core.fiscal_year import get_indian_fiscal_year, get_fy_date_range
+        fy = fiscal_year or get_indian_fiscal_year()
+        fy_start, fy_end = get_fy_date_range(fy)
+        try:
+            s_yr = int(fy.split("-")[0])
+            ay = f"{s_yr + 1}-{str(s_yr + 2)[-2:]}"
+        except Exception:
+            ay = "2027-28"
+
         stmt_p = select(ContractorPayment).where(
             ContractorPayment.contractor_id == contractor_id,
             ContractorPayment.status != "struck_off",
-            ContractorPayment.status != "cancelled"
+            ContractorPayment.status != "cancelled",
+            ContractorPayment.payment_date >= fy_start,
+            ContractorPayment.payment_date <= fy_end,
         )
         payments = list((await session.execute(stmt_p)).scalars().all())
-
-        fy = fiscal_year or "2026-27"
-        ay = "2027-28"
 
         total_gross = sum(p.gross_amount for p in payments)
         total_tds = sum(p.tds_amount for p in payments)

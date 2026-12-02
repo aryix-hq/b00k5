@@ -196,6 +196,7 @@ async def test_auditor_dossier_9_section_stakeholder_hierarchy():
             mock_result.scalars.return_value.all.return_value = [mock_coi, mock_aoc4]
         else:
             mock_result.scalars.return_value.all.return_value = []
+            mock_result.scalar.return_value = 0
         return mock_result
 
     db = AsyncMock()

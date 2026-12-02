@@ -17,45 +17,63 @@ from app.core.database import AsyncSessionLocal
 
 @pytest.mark.asyncio
 async def test_google_login_flow():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    import httpx
+
+    mock_tokeninfo_resp = MagicMock()
+    mock_tokeninfo_resp.status_code = 200
+    mock_tokeninfo_resp.json.return_value = {
+        "email": "director@b00k5-test.in",
+        "email_verified": "true",
+        "name": "Vikram Sharma",
+    }
+    orig_get = httpx.AsyncClient.get
+
+    async def mocked_get(self, url, *args, **kwargs):
+        if "tokeninfo" in str(url):
+            return mock_tokeninfo_resp
+        return await orig_get(self, url, *args, **kwargs)
+
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # 1. Successful Google Login with valid email & name
-        resp = await client.post("/api/v1/auth/google/login", json={
-            "email": "director@acme.corp",
-            "name": "Vikram Sharma",
-            "id_token": "google_oauth_token_simulated_xyz789"
-        })
-        assert resp.status_code == 200, f"Failed: {resp.text}"
-        data = resp.json()
-        assert "access_token" in data
-        assert data["token_type"] == "bearer"
-        assert data["email"] == "director@acme.corp"
-        assert data["user_id"] is not None
-        assert data["role"] is not None
-        
-        # Verify decoded JWT
-        payload = decode_access_token(data["access_token"])
-        assert payload is not None
-        assert payload.get("sub") == data["user_id"]
-        assert payload.get("email") == "director@acme.corp"
+    with patch.object(httpx.AsyncClient, "get", new=mocked_get):
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Successful Google Login with valid email & name
+            resp = await client.post("/api/v1/auth/google/login", json={
+                "email": "director@b00k5-test.in",
+                "name": "Vikram Sharma",
+                "id_token": "google_oauth_token_simulated_xyz789"
+            })
+            assert resp.status_code == 200, f"Failed: {resp.text}"
+            data = resp.json()
+            assert "access_token" in data
+            assert data["token_type"] == "bearer"
+            assert data["email"] == "director@b00k5-test.in"
+            assert data["user_id"] is not None
+            assert data["role"] is not None
+            
+            # Verify decoded JWT
+            payload = decode_access_token(data["access_token"])
+            assert payload is not None
+            assert payload.get("sub") == data["user_id"]
+            assert payload.get("email") == "director@b00k5-test.in"
 
-        # 2. Re-login with same email logs into existing user and tenant
-        resp2 = await client.post("/api/v1/auth/google/login", json={
-            "email": "director@acme.corp",
-            "name": "Vikram Sharma",
-            "id_token": "google_oauth_token_simulated_xyz789"
-        })
-        assert resp2.status_code == 200
-        data2 = resp2.json()
-        assert data2["user_id"] == data["user_id"]
-        assert data2["tenant_id"] == data["tenant_id"]
+            # 2. Re-login with same email logs into existing user and tenant
+            resp2 = await client.post("/api/v1/auth/google/login", json={
+                "email": "director@b00k5-test.in",
+                "name": "Vikram Sharma",
+                "id_token": "google_oauth_token_simulated_xyz789"
+            })
+            assert resp2.status_code == 200
+            data2 = resp2.json()
+            assert data2["user_id"] == data["user_id"]
+            assert data2["tenant_id"] == data["tenant_id"]
 
-        # 3. Validation failure when email is invalid or missing @
-        resp_invalid = await client.post("/api/v1/auth/google/login", json={
-            "email": "invalid_email_format",
-            "name": "Invalid User"
-        })
-        assert resp_invalid.status_code in [400, 422]
+            # 3. Validation failure when email is invalid or missing @
+            resp_invalid = await client.post("/api/v1/auth/google/login", json={
+                "email": "invalid_email_format",
+                "name": "Invalid User"
+            })
+            assert resp_invalid.status_code in [400, 401, 422]
 
 @pytest.mark.asyncio
 async def test_statutory_verification_moa_aoa_tan_gst():

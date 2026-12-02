@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - 2026-12-02
 
 ### Security, Compliance, Scalability & UI/UX (`DEF-026` / `PLAN-010` Batches 1–4)
+- **RLS & Full Integration Suite Alignment**:
+  - Fixed `FiscalYear.label` lookup in `run_year_end_close` (`apps/api/app/api/v1/ledger.py`) and added `get_indian_fiscal_year` / `get_fy_date_range` aliases in `apps/api/app/core/fiscal_year.py`.
+  - Added Alembic migration `0002_tenant_invitations_rls.py` enforcing `ENABLE`/`FORCE ROW LEVEL SECURITY` on `tenant_invitations`.
+  - Aligned legacy integration tests with `DEF-025`/`DEF-026` security and compliance behavior (`197 passed, 2 skipped, 0 failed`).
 - **RES-SEC-03 — Git History & Secret Scanner Remediation**:
   - Scrubbed `wiki/defects/DEF-23_SCHEDULE_III_EXPORT_OVERLAP_AND_ROLLFORWARD.md` and `wiki/defects/DEF-24_AOC4_VAULT_MISCLASSIFICATION_AND_ANCHOR_MISMATCH.md` from Git commit history via `git filter-branch`.
   - Replaced AWS documentation example credentials in `docs/CLOUD_DEPLOYMENT_GUIDE.md` with `<AWS_ACCESS_KEY_ID>` / `<AWS_SECRET_ACCESS_KEY>` placeholders.

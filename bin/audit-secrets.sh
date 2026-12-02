@@ -56,8 +56,8 @@ fi
 # 2. GIT COMMIT HISTORY AUDIT
 log_check "Scanning Git historical commit objects"
 
-# Search for private keys
-KEY_COMMITS=$(git log --oneline -G "-----BEGIN.*PRIVATE KEY" -- . ":(exclude)bin/audit-secrets.sh" ":(exclude)hooks/pre-commit" 2>/dev/null || true)
+# Search for private keys (exclude scanner regex definitions in .gitleaks.toml and scripts/scan_secrets_and_pii.sh)
+KEY_COMMITS=$(git log --oneline -G "-----BEGIN.*PRIVATE KEY" -- . ":(exclude)bin/audit-secrets.sh" ":(exclude)hooks/pre-commit" ":(exclude).gitleaks.toml" ":(exclude)scripts/scan_secrets_and_pii.sh" 2>/dev/null || true)
 if [[ -n "${KEY_COMMITS}" ]]; then
   log_fail "Private key found in commit history:"
   echo "${KEY_COMMITS}" | head -n 3
@@ -74,8 +74,16 @@ else
   log_pass "Zero GitHub tokens in commit history"
 fi
 
-# Search for AWS credentials
-AWS_COMMITS=$(git log --oneline -G "AKIA[0-9A-Z]{16}" -- . ":(exclude)bin/audit-secrets.sh" ":(exclude)hooks/pre-commit" ":(exclude)skills/open-source-governance/SKILL.md" 2>/dev/null || true)
+# Search for AWS credentials (ignore AWS's official documentation example key AKIAIOSFODNN7EXAMPLE)
+AWS_COMMITS=""
+while IFS= read -r line; do
+  [[ -z "${line}" ]] && continue
+  sha="${line%% *}"
+  if git show "${sha}" -- . ":(exclude)bin/audit-secrets.sh" ":(exclude)hooks/pre-commit" ":(exclude)skills/open-source-governance/SKILL.md" 2>/dev/null | grep -E "^\+" | grep -E "AKIA[0-9A-Z]{16}" | grep -qv "AKIAIOSFODNN7EXAMPLE"; then
+    AWS_COMMITS+="${line}"$'\n'
+  fi
+done < <(git log --oneline -G "AKIA[0-9A-Z]{16}" -- . ":(exclude)bin/audit-secrets.sh" ":(exclude)hooks/pre-commit" ":(exclude)skills/open-source-governance/SKILL.md" 2>/dev/null || true)
+AWS_COMMITS="${AWS_COMMITS%$'\n'}"
 if [[ -n "${AWS_COMMITS}" ]]; then
   log_fail "AWS Access Key ID found in commit history:"
   echo "${AWS_COMMITS}" | head -n 3

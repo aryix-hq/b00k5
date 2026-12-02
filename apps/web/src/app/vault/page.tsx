@@ -142,7 +142,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/smart-ingest${token ? `?token=${encodeURIComponent(token)}` : ''}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/smart-ingest${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -196,7 +196,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -227,7 +227,7 @@ export default function DocumentLockerPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/vault/${docId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));

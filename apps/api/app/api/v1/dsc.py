@@ -66,14 +66,17 @@ async def request_document_digest(
         "document_title": title
     }
 
+from app.core.iam import require_owner, IAMContext
+
 @router.post("/submit-signature", response_model=DSCSignatureAuditResponse)
 async def submit_dsc_signature(
     payload: DSCSignatureSubmit,
     request: Request,
-    current_user: User = Depends(get_current_user),
-    tenant: Tenant = Depends(get_current_tenant),
+    ctx: IAMContext = Depends(require_owner),
     db: AsyncSession = Depends(get_db)
 ):
+    current_user = ctx.user
+    tenant = ctx.tenant
     """
     Receives cryptographic signature container from localhost HYP 2003 bridge,
     enforces hardware-only policy in production/hardware mode, verifies document digest,
@@ -170,6 +173,8 @@ async def submit_dsc_signature(
 
 @router.get("/audit-log", response_model=List[DSCSignatureAuditResponse])
 async def list_dsc_audit_trail(
+    limit: int = 100,
+    offset: int = 0,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
@@ -177,6 +182,8 @@ async def list_dsc_audit_trail(
         select(DSCSignatureAudit)
         .where(DSCSignatureAudit.tenant_id == tenant.id)
         .order_by(DSCSignatureAudit.signed_at.desc())
+        .limit(min(max(limit, 1), 500))
+        .offset(max(offset, 0))
     )
     res = await db.execute(stmt)
     return res.scalars().all()

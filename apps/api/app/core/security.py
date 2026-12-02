@@ -65,6 +65,28 @@ def decode_access_token(token: str, expected_issuer: Optional[str] = None) -> Op
 
 _REDIS_POOL: Optional[redis.ConnectionPool] = None
 _REDIS_CLIENT: Optional[redis.Redis] = None
+_ASYNC_REDIS_POOL = None
+_ASYNC_REDIS_CLIENT = None
+
+
+def get_async_redis_client():
+    """Returns a persistent async Redis client using redis.asyncio.ConnectionPool."""
+    global _ASYNC_REDIS_POOL, _ASYNC_REDIS_CLIENT
+    if _ASYNC_REDIS_CLIENT is None:
+        try:
+            import redis.asyncio as aioredis
+            _ASYNC_REDIS_POOL = aioredis.ConnectionPool.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                max_connections=20,
+                socket_timeout=3,
+                socket_connect_timeout=3,
+            )
+            _ASYNC_REDIS_CLIENT = aioredis.Redis(connection_pool=_ASYNC_REDIS_POOL)
+        except Exception as e:
+            logger.warning(f"Could not initialize async Redis connection pool: {e}")
+            return None
+    return _ASYNC_REDIS_CLIENT
 
 def get_redis_client() -> Optional[redis.Redis]:
     """
@@ -149,3 +171,91 @@ def is_token_revoked(token: str) -> bool:
         return False
     except Exception:
         return True
+
+
+async def is_token_revoked_async(token: str) -> bool:
+    """Async version of is_token_revoked using redis.asyncio to avoid blocking the event loop."""
+    try:
+        payload = decode_access_token(token)
+        if not payload:
+            return True
+        jti = payload.get("jti")
+        if not jti:
+            return False
+        if jti in _REVOKED_TOKENS_MEM:
+            return True
+        r = get_async_redis_client()
+        if r:
+            try:
+                is_rev = await r.get(f"revoked_token:{jti}")
+                if is_rev:
+                    _REVOKED_TOKENS_MEM.add(jti)
+                    return True
+            except Exception:
+                pass
+        return False
+    except Exception:
+        return True
+
+
+def encrypt_secret(plaintext: Optional[str]) -> Optional[str]:
+    """Encrypts sensitive cloud credentials at rest using AES-256-GCM derived from SECRET_KEY."""
+    if not plaintext:
+        return plaintext
+    if isinstance(plaintext, str) and plaintext.startswith("enc:v1:"):
+        return plaintext
+    import os
+    import base64
+    import hashlib
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    key = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
+    nonce = os.urandom(12)
+    ct = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), None)
+    return "enc:v1:" + base64.urlsafe_b64encode(nonce + ct).decode("ascii")
+
+
+def decrypt_secret(value: Optional[str]) -> Optional[str]:
+    """Decrypts 'enc:v1:'-prefixed secrets; returns legacy plaintext values unchanged."""
+    if not value or not isinstance(value, str) or not value.startswith("enc:v1:"):
+        return value
+    import base64
+    import hashlib
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    key = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
+    raw = base64.urlsafe_b64decode(value[len("enc:v1:"):].encode("ascii"))
+    return AESGCM(key).decrypt(raw[:12], raw[12:], None).decode("utf-8")
+
+
+def validate_external_s3_endpoint(endpoint_url: str) -> str:
+    """Validates external S3/R2 endpoint URLs against SSRF (blocks private/loopback/link-local IPs)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse((endpoint_url or "").strip())
+    if parsed.scheme not in ("https", "http"):
+        raise ValueError("S3 endpoint must use https:// (or http:// in non-production).")
+    if settings.APP_ENV.lower() == "production" and parsed.scheme != "https":
+        raise ValueError("Production S3/R2 endpoints must use https://.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("S3 endpoint URL missing hostname.")
+    if host.lower() in ("localhost", "127.0.0.1", "::1", "minio", "b00k5_minio", "metadata.google.internal"):
+        raise ValueError(f"Disallowed internal S3 endpoint host: '{host}'.")
+
+    try:
+        addr_infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        for info in addr_infos:
+            ip_str = info[4][0]
+            ip_obj = ipaddress.ip_address(ip_str)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+                raise ValueError(f"S3 endpoint resolves to disallowed non-public IP: {ip_str}")
+    except ValueError:
+        raise
+    except Exception:
+        # Allow DNS failure to be handled by connection test, unless host was explicitly internal
+        pass
+
+    return endpoint_url.strip()

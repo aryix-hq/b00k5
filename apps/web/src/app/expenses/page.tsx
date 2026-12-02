@@ -529,7 +529,14 @@ export default function ExpensesHubPage() {
       if (res.ok) {
         const data = await res.json();
         alert(`Success: ${data.message}\nVault Record ID: ${data.document_vault_id}`);
-        window.open(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/download-document/DPT3_DEC?token=${encodeURIComponent(token || '')}`, '_blank');
+        const dlRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/compliance/download-document/DPT3_DEC`, {
+          credentials: 'include',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (dlRes.ok) {
+          const blobUrl = URL.createObjectURL(await dlRes.blob());
+          globalThis.open(blobUrl, '_blank');
+        }
         loadData();
       } else {
         const err = await res.json().catch(() => null);

@@ -220,11 +220,12 @@ async def smart_ingest_document(
             }
         )
 
+    safe_name = safety.get("sanitized_filename") or "document.pdf"
     assigned_category = normalize_vault_category(category or extracted.get("category"), extracted.get("document_type"))
-    doc_title = extracted.get("document_title") or file.filename or "Statutory Document"
+    doc_title = extracted.get("document_title") or safe_name
 
     # 2. Upload to MinIO vault
-    s3_key = f"{tenant.id}/vault/{assigned_category}/{file.filename}"
+    s3_key = f"{tenant.id}/vault/{assigned_category}/{safe_name}"
     content_type = file.content_type or "application/pdf"
     obj_name, sha256_hash, file_size = upload_document(
         bucket_name=settings.BUCKET_VAULT,
@@ -888,6 +889,8 @@ async def download_vault_document_file(
 async def list_vault_documents(
     category: Optional[str] = None,
     fy: Optional[str] = None,
+    limit: int = 200,
+    offset: int = 0,
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -918,7 +921,9 @@ async def list_vault_documents(
                 if check_statutory_fy_match(clean_target_fy, d.metadata_json or {}, d.document_name, d.minio_s3_key or '')
             ]
 
-    return docs
+    safe_offset = max(offset, 0)
+    safe_limit = min(max(limit, 1), 500)
+    return docs[safe_offset:safe_offset + safe_limit]
 
 import io
 import zipfile

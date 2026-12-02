@@ -199,8 +199,14 @@ def test_dsc_bridge_security_token_gate():
     Test 4: Hardware DSC Bridge Token Authentication Enforcement.
     Guarantees localhost ports cannot be abused by unauthorized processes or malicious web origins.
     """
-    # Case A: When BRIDGE_AUTH_TOKEN is unset, passes without error
+    # Case A: When BRIDGE_AUTH_TOKEN is unset and B00K5_DEV_DSC_MOCK=false, fails closed (HTTP 401)
     with patch.dict(os.environ, {}, clear=True):
+        with pytest.raises(HTTPException) as exc_unset:
+            verify_bridge_token(None)
+        assert exc_unset.value.status_code == 401
+
+    # Case A2: When B00K5_DEV_DSC_MOCK=true, dev mock mode allows local testing
+    with patch.dict(os.environ, {"B00K5_DEV_DSC_MOCK": "true"}, clear=True):
         assert verify_bridge_token(None) is True
         assert verify_bridge_token("any-token") is True
 

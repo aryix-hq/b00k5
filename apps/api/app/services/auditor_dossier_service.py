@@ -310,6 +310,23 @@ class AuditorDossierService:
             manifest_lines.append(f"{arc_brief:<58} | {hashlib.sha256(brief_bytes).hexdigest()} | {len(brief_bytes)} bytes")
 
             # 2. Statutory Compliance Health Scorecard
+            from app.models.compliance import CorporateMeeting
+            bm_count = (await db.execute(
+                select(func.count(CorporateMeeting.id)).where(
+                    CorporateMeeting.tenant_id == tenant.id,
+                    CorporateMeeting.meeting_date >= fy_start,
+                    CorporateMeeting.meeting_date <= fy_end,
+                    CorporateMeeting.meeting_type.ilike("%board%"),
+                )
+            )).scalar() or 0
+            agm_count = (await db.execute(
+                select(func.count(CorporateMeeting.id)).where(
+                    CorporateMeeting.tenant_id == tenant.id,
+                    CorporateMeeting.meeting_date >= fy_start,
+                    CorporateMeeting.meeting_date <= fy_end,
+                    CorporateMeeting.meeting_type.ilike("%agm%"),
+                )
+            )).scalar() or 0
             scorecard_lines = [
                 "================================================================================",
                 "STATUTORY COMPLIANCE HEALTH SCORECARD",
@@ -319,11 +336,11 @@ class AuditorDossierService:
                 f"1. Declaration of Commencement (INC-20A)  : {'COMPLIANT & ACTIVE' if prof.get('inc20a_verified') or prof.get('borrowing_powers_active') else 'PENDING'}",
                 f"2. Registered Office Verification (INC-22) : {'COMPLIANT & ACTIVE' if prof.get('registered_office') or tenant.registered_office else 'PENDING'}",
                 f"3. Statutory Auditor Appointment (ADT-1)   : {'COMPLIANT (5-Year Tenure)' if prof.get('auditor_name') or prof.get('auditor_frn') else 'PENDING'}",
-                f"4. Board Meeting Governance (SS-1)         : COMPLIANT (Minimum 4 Board Meetings held under SS-1)",
-                f"5. Annual General Meeting (SS-2)           : COMPLIANT (AGM Notice & Minutes Recorded)",
+                f"4. Board Meeting Governance (SS-1)         : {'COMPLIANT' if bm_count >= 4 else 'REVIEW_REQUIRED'} ({bm_count} Board Meeting(s) recorded in FY {fy_label})",
+                f"5. Annual General Meeting (SS-2)           : {'RECORDED' if agm_count >= 1 else 'PENDING'} ({agm_count} AGM record(s) in FY {fy_label})",
                 f"6. Financial Statement Filing (AOC-4)      : {'FILED' if prof.get('aoc4_verified') or prof.get('aoc4_srn') else 'PREPARED FOR FILING'}",
                 f"7. Annual Return Filing (MGT-7/7A)         : {'FILED' if prof.get('mgt7_verified') or prof.get('mgt7_srn') else 'PREPARED FOR FILING'}",
-                f"8. Corporate Income Tax Return (ITR-6)     : {'FILED & ACKNOWLEDGED' if prof.get('itr_verified') or prof.get('itr_ack') else 'COMPLIANT'}",
+                f"8. Corporate Income Tax Return (ITR-6)     : {'FILED & ACKNOWLEDGED' if prof.get('itr_verified') or prof.get('itr_ack') else 'PENDING FILING'}",
                 f"9. Electronic Audit Trail Inviolability    : COMPLIANT (Section 128 / Rule 3 SHA-256 Digest Enabled)",
                 "================================================================================"
             ]
@@ -437,7 +454,7 @@ class AuditorDossierService:
                 "Clause (xvii)Cash Losses              : Incurred cash losses (if any) as reflected in Schedule III Statement of P&L.",
                 "Clause (xxi) Qualifications in Group  : Standalone company. Zero qualification in statutory subsidiaries.",
                 "================================================================================",
-                "Certified by Independent Statutory Auditor under Section 143 of the Companies Act, 2013."
+                "Draft Schedule generated from books — Subject to Independent Statutory Auditor verification under Section 143 of the Companies Act, 2013."
             ]
             caro_bytes = "\n".join(caro_lines).encode("utf-8")
             arc_caro = "01_STATUTORY_FINANCIAL_STATEMENTS_SCHEDULE_III/CARO_2020_Companies_Auditor_Report_Order.txt"
@@ -774,26 +791,34 @@ class AuditorDossierService:
                     "Available in GSTR-2B" if e.itc_eligible else "Section 17(5) Ineligible"
                 ])
 
-                # Creditors ageing
-                days_exp = (as_of - e.expense_date).days if e.expense_date else 0
-                is_msme = bool(e.notes and "msme" in e.notes.lower())
-                vendor_type = "Verified MSME" if is_msme else "Standard Vendor"
-                if is_msme:
-                    age_cat = "< 45 Days (MSME Compliant)" if days_exp <= 45 else "> 45 Days (Sec 43B(h) Review)"
-                else:
-                    if days_exp <= 30:
-                        age_cat = "< 30 Days (Standard Terms)"
-                    elif days_exp <= 60:
-                        age_cat = "31-60 Days (Standard Terms)"
-                    elif days_exp <= 90:
-                        age_cat = "61-90 Days (Standard Terms)"
+                # Creditors ageing (AUD-BIZ-07: exclude settled bills & enforce 15/45-day Sec 43B(h) limit)
+                if getattr(e, "settlement_status", None) != "settled":
+                    days_exp = (as_of - e.expense_date).days if e.expense_date else 0
+                    notes_lc = (e.notes or "").lower()
+                    is_msme = bool("msme" in notes_lc or "udyam" in notes_lc)
+                    has_written_contract = bool("45" in notes_lc or "agreement" in notes_lc or "contract" in notes_lc)
+                    msme_limit = 45 if has_written_contract else 15
+                    vendor_type = "Verified MSME" if is_msme else "Standard Vendor"
+                    if is_msme:
+                        age_cat = (
+                            f"<= {msme_limit} Days (MSME Sec 43B(h) Compliant)"
+                            if days_exp <= msme_limit
+                            else f"> {msme_limit} Days (Sec 43B(h) Disallowance Risk)"
+                        )
                     else:
-                        age_cat = "> 90 Days (Overdue Non-MSME)"
-                creditors_writer.writerow([
-                    e.merchant_name, v_no, format_indian_date(e.expense_date),
-                    f"{Decimal(str(e.total_amount or 0)):.2f}", vendor_type,
-                    age_cat
-                ])
+                        if days_exp <= 30:
+                            age_cat = "< 30 Days (Standard Terms)"
+                        elif days_exp <= 60:
+                            age_cat = "31-60 Days (Standard Terms)"
+                        elif days_exp <= 90:
+                            age_cat = "61-90 Days (Standard Terms)"
+                        else:
+                            age_cat = "> 90 Days (Overdue Non-MSME)"
+                    creditors_writer.writerow([
+                        e.merchant_name, v_no, format_indian_date(e.expense_date),
+                        f"{Decimal(str(e.total_amount or 0)):.2f}", vendor_type,
+                        age_cat
+                    ])
 
                 bill_bytes = None
                 safe_fname = None

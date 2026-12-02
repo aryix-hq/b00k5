@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, Tuple, Optional
 import re
 
@@ -79,14 +79,14 @@ def calculate_tax_breakdown(
         igst_rate = gst_rate_percent
         cgst_amt = Decimal("0.00")
         sgst_amt = Decimal("0.00")
-        igst_amt = round(taxable_value * (igst_rate / Decimal("100.00")), 2)
+        igst_amt = (taxable_value * (igst_rate / Decimal("100.00"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     else:
         # Split equally into CGST & SGST
         cgst_rate = gst_rate_percent / Decimal("2.00")
         sgst_rate = gst_rate_percent / Decimal("2.00")
         igst_rate = Decimal("0.00")
-        cgst_amt = round(taxable_value * (cgst_rate / Decimal("100.00")), 2)
-        sgst_amt = round(taxable_value * (sgst_rate / Decimal("100.00")), 2)
+        cgst_amt = (taxable_value * (cgst_rate / Decimal("100.00"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        sgst_amt = (taxable_value * (sgst_rate / Decimal("100.00"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         igst_amt = Decimal("0.00")
 
     total_tax = cgst_amt + sgst_amt + igst_amt

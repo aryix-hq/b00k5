@@ -261,7 +261,8 @@ class DatabaseBackupManager:
         # If tenant has Google Drive configured and client not provided, resolve it
         if gdrive_client is None and tenant is not None:
             gdrive_cfg = (tenant.statutory_profile or {}).get("gdrive_config", {})
-            sa_json = gdrive_cfg.get("service_account_json")
+            from app.core.security import decrypt_secret
+            sa_json = decrypt_secret(gdrive_cfg.get("service_account_json"))
             if sa_json:
                 import json
                 sa_str = json.dumps(sa_json) if isinstance(sa_json, dict) else sa_json
@@ -320,10 +321,11 @@ class DatabaseBackupManager:
                     from app.services.s3_mirror_client import S3RemoteMirrorClient
                     safe_name = getattr(tenant, "legal_name", "company").replace(" ", "_")
                     root_prefix = s3_cfg.get("root_prefix") or f"b00k5_{safe_name}"
+                    from app.core.security import decrypt_secret
                     s3_cli = S3RemoteMirrorClient(
                         endpoint=s3_cfg.get("endpoint"),
                         access_key=s3_cfg.get("access_key_id"),
-                        secret_key=s3_cfg.get("secret_access_key"),
+                        secret_key=decrypt_secret(s3_cfg.get("secret_access_key")),
                         bucket_name=s3_cfg.get("bucket_name"),
                         region=s3_cfg.get("region", "auto"),
                         root_prefix=root_prefix

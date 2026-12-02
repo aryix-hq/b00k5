@@ -1,10 +1,13 @@
 import uuid
 from datetime import timedelta
 from typing import List, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response, Response, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.api.deps import get_db, get_current_user, oauth2_scheme
+from app.core.config import settings
+from app.core.config import settings
+from app.core.config import settings
 from app.core.security import verify_password, get_password_hash, create_access_token, revoke_token, get_redis_client
 from app.models.tenant import User, TenantUser, Tenant
 from app.schemas.auth import LoginRequest, GoogleLoginRequest, Token, UserResponse
@@ -55,14 +58,62 @@ def clear_login_rate_limit(client_ip: str, email: str) -> None:
             pass
 
 @router.post("/google/login", response_model=Token)
-async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(get_db)):
+async def google_login(payload: GoogleLoginRequest, response: Response, db: AsyncSession = Depends(get_db)):
     """
     Seamless 1-click Google OAuth / Gmail sign-in.
-    Provisions new users dynamically or binds existing user accounts to their organization.
+    Verifies Google OIDC id_token before provisioning or signing in.
     """
-    email_clean = payload.email.strip().lower()
+    if not payload.id_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Google OIDC id_token"
+        )
+
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            verify_res = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": payload.id_token}
+            )
+        if verify_res.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired Google id_token"
+            )
+        claims = verify_res.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unable to verify Google id_token"
+        )
+
+    if str(claims.get("email_verified", "")).lower() != "true":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google account email is not verified"
+        )
+    if settings.APP_ENV.lower() == "production" and not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google OAuth is not configured for this production environment (GOOGLE_CLIENT_ID missing)."
+        )
+    if settings.GOOGLE_CLIENT_ID and claims.get("aud") != settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google token audience mismatch"
+        )
+
+    email_clean = (claims.get("email") or "").strip().lower()
     if not email_clean or "@" not in email_clean:
         raise HTTPException(status_code=400, detail="Invalid Google account email address")
+    if payload.email and payload.email.strip().lower() != email_clean:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google token email mismatch"
+        )
 
     # 1. Lookup user by email
     result = await db.execute(select(User).where(User.email == email_clean))
@@ -83,9 +134,12 @@ async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(g
         db.add(user)
         await db.flush()
 
-    # 2. Check existing tenant associations for this user
+    # 2. Check existing active tenant associations for this user
     all_memberships_res = await db.execute(
-        select(TenantUser).where(TenantUser.user_id == user.id).order_by(TenantUser.is_primary.desc(), TenantUser.created_at.asc())
+        select(TenantUser).where(
+            TenantUser.user_id == user.id,
+            TenantUser.is_active == True
+        ).order_by(TenantUser.is_primary.desc(), TenantUser.created_at.asc())
     )
     all_memberships = all_memberships_res.scalars().all()
 
@@ -148,6 +202,15 @@ async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(g
         "is_super_admin": is_super
     }
     access_token = create_access_token(data=token_data)
+    response.set_cookie(
+        key="b00k5_token",
+        value=access_token,
+        httponly=True,
+        samesite="lax",
+        secure=(settings.APP_ENV.lower() == "production"),
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
 
     return {
         "access_token": access_token,
@@ -160,7 +223,7 @@ async def google_login(payload: GoogleLoginRequest, db: AsyncSession = Depends(g
     }
 
 @router.post("/login", response_model=Token)
-async def login(credentials: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def login(credentials: LoginRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     client_ip = request.client.host if request.client else "127.0.0.1"
     check_login_rate_limit(client_ip, credentials.email)
 
@@ -176,8 +239,11 @@ async def login(credentials: LoginRequest, request: Request, db: AsyncSession = 
     # Clear failed rate limit counter on successful authentication
     clear_login_rate_limit(client_ip, credentials.email)
 
-    # Fetch user's primary tenant membership
-    tu_stmt = select(TenantUser).where(TenantUser.user_id == user.id)
+    # Fetch user's active primary tenant membership
+    tu_stmt = select(TenantUser).where(
+        TenantUser.user_id == user.id,
+        TenantUser.is_active == True
+    )
     if credentials.tenant_id:
         tu_stmt = tu_stmt.where(TenantUser.tenant_id == credentials.tenant_id)
     tu_res = await db.execute(tu_stmt)
@@ -201,6 +267,15 @@ async def login(credentials: LoginRequest, request: Request, db: AsyncSession = 
         "is_super_admin": is_super
     }
     access_token = create_access_token(data=token_data)
+    response.set_cookie(
+        key="b00k5_token",
+        value=access_token,
+        httponly=True,
+        samesite="lax",
+        secure=(settings.APP_ENV.lower() == "production"),
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
 
     return {
         "access_token": access_token,
@@ -217,7 +292,7 @@ async def get_me(current_user: User = Depends(get_current_user), db: AsyncSessio
     # Fetch all tenants the user belongs to
     stmt = select(Tenant, TenantUser.role, TenantUser.din).join(
         TenantUser, Tenant.id == TenantUser.tenant_id
-    ).where(TenantUser.user_id == current_user.id)
+    ).where(TenantUser.user_id == current_user.id, TenantUser.is_active == True)
     res = await db.execute(stmt)
     tenants = []
     for tenant, role, din in res.all():
@@ -245,6 +320,7 @@ async def get_me(current_user: User = Depends(get_current_user), db: AsyncSessio
 
 @router.post("/logout")
 async def logout(
+    response: Response,
     token: Optional[str] = Depends(oauth2_scheme),
     current_user: User = Depends(get_current_user)
 ):
@@ -254,6 +330,7 @@ async def logout(
     """
     if token:
         revoke_token(token)
+    response.delete_cookie("b00k5_token", path="/")
 
     return {
         "status": "logged_out",

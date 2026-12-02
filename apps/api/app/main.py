@@ -43,27 +43,35 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 # CORS configuration
+_allowed_origins = [
+    origin.strip()
+    for origin in settings.ALLOWED_ORIGINS.split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_origin_regex=r"^https?://.*",
+    allow_origins=_allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "Idempotency-Key", "X-Bridge-Token"],
+    expose_headers=["Content-Disposition"],
 )
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled error processing {request.method} {request.url.path}: {exc}", exc_info=True)
-    origin = request.headers.get("origin", "*")
+    import uuid
+    correlation_id = uuid.uuid4().hex[:12]
+    logger.error(f"Unhandled error [{correlation_id}] processing {request.method} {request.url.path}: {exc}", exc_info=True)
+    origin = request.headers.get("origin")
+    headers = {}
+    if origin and origin in _allowed_origins:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    detail = "Internal Server Error" if settings.APP_ENV.lower() == "production" else f"Internal Server Error [{correlation_id}]: {str(exc)}"
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Internal Server Error: {str(exc)}"},
-        headers={
-            "Access-Control-Allow-Origin": origin,
-            "Access-Control-Allow-Credentials": "true",
-        }
+        content={"detail": detail, "correlation_id": correlation_id},
+        headers=headers
     )
 
 # Include v1 routers

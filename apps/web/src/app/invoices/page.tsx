@@ -333,7 +333,7 @@ export default function InvoicesPage() {
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
 
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/${invId}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/invoices/${invId}/download`;
       const res = await fetch(url, { headers });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -1301,7 +1301,7 @@ export default function InvoicesPage() {
                   type="text"
                   value={newContactName}
                   onChange={(e) => setNewContactName(e.target.value)}
-                  placeholder="e.g. Acme Technologies Pvt Ltd"
+                  placeholder="e.g. Vortex AI Systems Pvt Ltd"
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500"
                   required
                 />

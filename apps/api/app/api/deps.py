@@ -5,7 +5,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.core.database import AsyncSessionLocal, set_tenant_context
-from app.core.security import decode_access_token, is_token_revoked
+from app.core.security import decode_access_token, is_token_revoked_async
 from app.models.tenant import User, Tenant, TenantUser
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -24,7 +24,7 @@ async def get_current_user(
 ) -> User:
     effective_token = token
     if not effective_token and request:
-        effective_token = request.query_params.get("token") or request.cookies.get("b00k5_token")
+        effective_token = request.cookies.get("b00k5_token")
     if not effective_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -32,8 +32,8 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # DEF-03: Server-side JWT revocation check (Redis blocklist)
-    if is_token_revoked(effective_token):
+    # DEF-03: Server-side JWT revocation check (async Redis blocklist)
+    if await is_token_revoked_async(effective_token):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has been revoked. Please log in again.",
@@ -131,7 +131,7 @@ async def get_current_tenant(
     tenant_uuid: Optional[uuid.UUID] = None
     effective_token = token
     if not effective_token and request:
-        effective_token = request.query_params.get("token") or request.cookies.get("b00k5_token")
+        effective_token = request.cookies.get("b00k5_token")
 
     effective_tenant_id = x_tenant_id or (request.query_params.get("tenant_id") if request else None)
 
@@ -149,19 +149,23 @@ async def get_current_tenant(
                 pass
 
     if not tenant_uuid:
-        # Fall back to user's newest tenant membership
-        stmt = select(TenantUser).where(TenantUser.user_id == current_user.id).order_by(TenantUser.created_at.desc())
+        # Fall back to user's newest active tenant membership
+        stmt = select(TenantUser).where(
+            TenantUser.user_id == current_user.id,
+            TenantUser.is_active == True
+        ).order_by(TenantUser.created_at.desc())
         res = await db.execute(stmt)
         tu = res.scalars().first()
         if not tu:
-            raise HTTPException(status_code=400, detail="User is not associated with any organization")
+            raise HTTPException(status_code=400, detail="User is not associated with any active organization")
         tenant_uuid = tu.tenant_id
 
-    # Verify user has access to this tenant
+    # Verify user has active access to this tenant
     is_super = bool(getattr(current_user, "is_super_admin", False))
     stmt = select(TenantUser).where(
         TenantUser.user_id == current_user.id,
-        TenantUser.tenant_id == tenant_uuid
+        TenantUser.tenant_id == tenant_uuid,
+        TenantUser.is_active == True
     )
     res = await db.execute(stmt)
     membership = res.scalars().first()

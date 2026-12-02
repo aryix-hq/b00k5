@@ -14,6 +14,7 @@ import {
   DollarSign
 } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
+import { showToast } from '@/lib/toast';
 
 export default function CompliancePage() {
   const [dashboard, setDashboard] = useState<any>(null);
@@ -37,9 +38,10 @@ export default function CompliancePage() {
   const handleMarkComplete = async (eventId: string) => {
     try {
       await fetchApi(`/api/v1/compliance/${eventId}/complete`, { method: 'POST' });
+      showToast('Statutory obligation marked as completed.', 'success');
       await loadData();
     } catch (e: any) {
-      alert(e.message || 'Error updating status');
+      showToast(e.message || 'Error updating status', 'error');
     }
   };
 
@@ -86,7 +88,19 @@ export default function CompliancePage() {
           <div className="space-y-4">
             <h3 className="text-sm font-semibold text-slate-300">Statutory Calendar & Countdown Timers</h3>
             <div className="space-y-3">
-              {dashboard?.upcoming_events?.map((ev: any) => {
+              {loading && (
+                <div className="space-y-3">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="h-24 rounded-xl border border-slate-800 bg-slate-900/60 animate-pulse" />
+                  ))}
+                </div>
+              )}
+              {!loading && (!dashboard?.upcoming_events || dashboard.upcoming_events.length === 0) && (
+                <div className="p-8 rounded-xl border border-slate-800 bg-slate-900/50 text-center text-sm text-slate-400">
+                  No statutory obligations recorded for this organization yet.
+                </div>
+              )}
+              {!loading && dashboard?.upcoming_events?.map((ev: any) => {
                 const isOverdue = ev.status === 'overdue';
                 const isDueSoon = ev.status === 'due_soon';
                 const isDone = ev.status === 'completed';

@@ -66,6 +66,9 @@ export default function Dashboard() {
             </div>
 
             <div className="flex items-center gap-3 text-xs">
+              <span className="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-medium">
+                DSC Bridge: {bridgeStatus?.bridge_status === 'online' ? 'Online' : 'Offline'}
+              </span>
               <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-medium flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                 System Operational
@@ -92,7 +95,19 @@ export default function Dashboard() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {complianceData?.upcoming_events?.slice(0, 4).map((event: any) => {
+              {loading && (
+                <>
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="h-32 rounded-xl border border-slate-800 bg-slate-900/60 animate-pulse p-4" />
+                  ))}
+                </>
+              )}
+              {!loading && (!complianceData?.upcoming_events || complianceData.upcoming_events.length === 0) && (
+                <div className="col-span-full p-6 rounded-xl border border-slate-800 bg-slate-900/50 text-center text-xs text-slate-400">
+                  No pending statutory deadlines found. Visit Statutory Compliance to manage obligations.
+                </div>
+              )}
+              {!loading && complianceData?.upcoming_events?.slice(0, 4).map((event: any) => {
                 const isCompleted = event.status === 'completed' || event.status === 'filed' || event.status === 'verified';
                 const isOverdue = !isCompleted && event.status === 'overdue';
                 const isDueSoon = !isCompleted && event.status === 'due_soon';

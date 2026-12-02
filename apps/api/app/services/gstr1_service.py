@@ -263,38 +263,41 @@ class GSTR1Service:
                 hsn_map[hsn_key]["camt"] += Decimal(str(item.cgst_amount))
                 hsn_map[hsn_key]["samt"] += Decimal(str(item.sgst_amount))
 
-            # Table 9B: Credit / Debit Notes
+            # Table 9B: Credit / Debit Notes (CDNR for registered B2B, CDNUR for unregistered)
             if inv.type in ("credit_note", "debit_note"):
-                cdn_entry = {
-                    "ctin": cust_gstin if is_registered else "URP",
-                    "cflag": "N",
-                    "nt": [
+                rchrg_flag = "Y" if getattr(inv, "is_reverse_charge", False) else "N"
+                note_obj = {
+                    "ntty": "C" if inv.type == "credit_note" else "D",
+                    "nt_num": inv.invoice_number,
+                    "nt_dt": inv_date_str,
+                    "val": round_flt(inv.grand_total),
+                    "pos": pos,
+                    "rchrg": rchrg_flag,
+                    "inv_typ": "R",
+                    "itms": [
                         {
-                            "ntty": "C" if inv.type == "credit_note" else "D",
-                            "nt_num": inv.invoice_number,
-                            "nt_dt": inv_date_str,
-                            "val": round_flt(inv.grand_total),
-                            "pos": pos,
-                            "rchrg": "N",
-                            "inv_typ": "R",
-                            "itms": [
-                                {
-                                    "num": idx,
-                                    "itm_det": {
-                                        "rt": r,
-                                        "txval": round_flt(vals["txval"]),
-                                        "iamt": round_flt(vals["iamt"]),
-                                        "camt": round_flt(vals["camt"]),
-                                        "samt": round_flt(vals["samt"]),
-                                        "csamt": round_flt(vals["csamt"]),
-                                    }
-                                }
-                                for idx, (r, vals) in enumerate(rate_groups.items(), start=1)
-                            ]
+                            "num": idx,
+                            "itm_det": {
+                                "rt": r,
+                                "txval": round_flt(vals["txval"]),
+                                "iamt": round_flt(vals["iamt"]),
+                                "camt": round_flt(vals["camt"]),
+                                "samt": round_flt(vals["samt"]),
+                                "csamt": round_flt(vals["csamt"]),
+                            }
                         }
+                        for idx, (r, vals) in enumerate(rate_groups.items(), start=1)
                     ]
                 }
-                cdnr_list.append(cdn_entry)
+                if is_registered:
+                    cdnr_list.append({
+                        "ctin": cust_gstin,
+                        "cflag": "N",
+                        "nt": [note_obj]
+                    })
+                else:
+                    note_obj["typ"] = "B2CL" if Decimal(str(inv.grand_total)) > Decimal("250000") and inv.is_interstate else "B2CS"
+                    cdnur_list.append(note_obj)
                 continue
 
             # Table 6A: Exports

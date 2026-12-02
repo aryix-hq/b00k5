@@ -495,21 +495,30 @@ class ScheduleIIIService:
             }
 
         # Subscribed capital & permanent balance sheet roll-forward from prior statutory return
+        # Only roll forward prior AOC-4 figures when current GL has no cumulative balance sheet entries
+        has_gl_bs_balances = any(
+            v != Decimal("0.00")
+            for v in (
+                reserves_and_surplus, long_term_borrowings, short_term_borrowings,
+                trade_payables, net_ppe, trade_receivables, cash_and_bank
+            )
+        )
         if not is_current_from_vault and (prior_aoc4_payload or prior_mgt7_payload):
             if share_capital == 0:
                 share_capital = prior_share_capital or Decimal(str(mgt7_active.get("paid_up_capital_inr", 100000.0)))
-                # Balance sheet accounts are permanent: roll forward opening deficit & borrowings
-                reserves_and_surplus += prior_reserves_and_surplus
-                long_term_borrowings += prior_long_term_borrowings
-                short_term_borrowings += prior_short_term_borrowings
-                trade_payables += prior_trade_payables
-                other_current_liabilities += prior_other_current_liabilities
-                short_term_provisions += prior_short_term_provisions
-                net_ppe += prior_net_ppe
-                loans_and_advances += prior_loans_and_advances
-                trade_receivables += prior_trade_receivables
-                cash_and_bank += prior_cash_and_bank
-                other_current_assets += prior_other_current_assets
+                if not has_gl_bs_balances:
+                    # Balance sheet accounts are permanent: roll forward only when GL has no cumulative postings
+                    reserves_and_surplus += prior_reserves_and_surplus
+                    long_term_borrowings += prior_long_term_borrowings
+                    short_term_borrowings += prior_short_term_borrowings
+                    trade_payables += prior_trade_payables
+                    other_current_liabilities += prior_other_current_liabilities
+                    short_term_provisions += prior_short_term_provisions
+                    net_ppe += prior_net_ppe
+                    loans_and_advances += prior_loans_and_advances
+                    trade_receivables += prior_trade_receivables
+                    cash_and_bank += prior_cash_and_bank
+                    other_current_assets += prior_other_current_assets
         elif share_capital == 0 and mgt7_active and mgt7_active.get("paid_up_capital_inr"):
             share_capital = Decimal(str(mgt7_active.get("paid_up_capital_inr", 100000.0)))
 
@@ -764,7 +773,7 @@ class ScheduleIIIService:
             ("II. ASSETS", "2", "Current Assets", "", "", "Current Assets"),
             ("II. ASSETS", "12", "Trade Receivables", fmt_csv(comp["trade_receivables"]), fmt_csv(comp["prior_trade_receivables"]), "Current Assets: Trade Receivables"),
             ("II. ASSETS", "13", "Cash and Cash Equivalents", fmt_csv(comp["cash_and_bank"]), fmt_csv(comp["prior_cash_and_bank"]), "Current Assets: Bank & Cash"),
-            ("II. ASSETS", "14", "Short Term Loans and Advances", fmt_csv(comp["loans_and_advances"]), "0.00", "Current Assets: Loans & Advances"),
+            ("II. ASSETS", "14", "Short Term Loans and Advances", "0.00", "0.00", "Current Assets: Loans & Advances (Grouped in Note 10)"),
             ("II. ASSETS", "15", "Other Current Assets", fmt_csv(comp["other_current_assets"]), fmt_csv(comp["prior_other_current_assets"]), "Current Assets: Other Current Assets"),
             ("II. ASSETS", "", "TOTAL ASSETS", fmt_csv(comp["total_assets"]), fmt_csv(comp["prior_total_assets"]), "Total Assets"),
         ]

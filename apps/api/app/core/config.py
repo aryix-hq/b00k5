@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 # 24 hours
     DSC_MODE: str = os.getenv("DSC_MODE", "simulated") # 'hardware' or 'simulated'
+    GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    ALLOWED_ORIGINS: str = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
 
     # Hardware DSC Bridge
     DSC_BRIDGE_URL: str = os.getenv("DSC_BRIDGE_URL", "http://127.0.0.1:28045")

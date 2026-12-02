@@ -424,6 +424,16 @@ class FixedAssetsEngine:
         |Sum(Dr) - Sum(Cr)| == 0.00 guaranteed!
         """
         r_dt = run_date or period_end
+        overlap_stmt = select(FixedAssetDepreciationRun).where(
+            FixedAssetDepreciationRun.tenant_id == tenant_id,
+            FixedAssetDepreciationRun.fiscal_year == fiscal_year,
+            FixedAssetDepreciationRun.period_start <= period_end,
+            FixedAssetDepreciationRun.period_end >= period_start,
+        )
+        if (await session.execute(overlap_stmt)).scalars().first():
+            raise ValueError(
+                f"Duplicate Depreciation Run Blocked: A depreciation run overlapping [{period_start}, {period_end}] already exists for FY {fiscal_year}."
+            )
         assets = await FixedAssetsEngine.list_assets(session, tenant_id, status="ACTIVE")
 
         total_run_depreciation = Decimal("0.00")
@@ -445,23 +455,23 @@ class FixedAssetsEngine:
             if max_depreciable <= Decimal("0.00"):
                 continue
 
-            # Calculate period depreciation
+            # Calculate period depreciation (AUD-BIZ-08: Decimal WDV + leap-year aware)
+            import calendar
+            fy_days = Decimal("366.0") if calendar.isleap(period_end.year) else Decimal("365.0")
             if asset.depreciation_method == "SLM":
                 depreciable_base = asset.gross_block - asset.salvage_value
                 annual_depreciation = depreciable_base / asset.useful_life_years
-                period_dep = FixedAssetsEngine.bankers_round(annual_depreciation * Decimal(str(days_in_service)) / Decimal("365.0"))
+                period_dep = FixedAssetsEngine.bankers_round(annual_depreciation * Decimal(str(days_in_service)) / fy_days)
             else:
-                # WDV Method
-                # Rate R = 1 - (Salvage / Gross)^(1 / Life)
-                gross_f = float(asset.gross_block)
-                salvage_f = float(asset.salvage_value) if asset.salvage_value > Decimal("0.00") else gross_f * 0.05
-                life_f = float(asset.useful_life_years)
+                # WDV Method in Decimal: R = 1 - (Salvage / Gross)^(1 / Life)
+                salvage_d = asset.salvage_value if asset.salvage_value > Decimal("0.00") else (asset.gross_block * Decimal("0.05"))
                 try:
-                    wdv_rate = 1.0 - (salvage_f / gross_f) ** (1.0 / life_f)
+                    ratio = salvage_d / asset.gross_block
+                    wdv_rate = Decimal("1.0") - Decimal(str(ratio ** (Decimal("1") / Decimal(str(asset.useful_life_years)))))
                 except Exception:
-                    wdv_rate = 0.40  # fallback
-                annual_depreciation = asset.net_block * Decimal(str(round(wdv_rate, 4)))
-                period_dep = FixedAssetsEngine.bankers_round(annual_depreciation * Decimal(str(days_in_service)) / Decimal("365.0"))
+                    wdv_rate = Decimal("0.40")
+                annual_depreciation = asset.net_block * wdv_rate.quantize(Decimal("0.0001"))
+                period_dep = FixedAssetsEngine.bankers_round(annual_depreciation * Decimal(str(days_in_service)) / fy_days)
 
             # Restrict by max depreciable
             actual_dep = min(period_dep, max_depreciable)

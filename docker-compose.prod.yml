@@ -14,7 +14,7 @@ x-logging: &default-logging
 services:
   b00k5_api:
     environment:
-      - APP_ENV=${APP_ENV:-development}
+      - APP_ENV=${APP_ENV:-production}
     restart: always
     logging: *default-logging
 

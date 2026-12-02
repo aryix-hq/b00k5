@@ -61,7 +61,17 @@ async def run_setup_wizard(payload: FirstRunSetupRequest, db: AsyncSession = Dep
     1. Provisions SuperAdmin user.
     2. Initializes Tenant organization.
     3. Auto-seeds default Indian Chart of Accounts and statutory compliance countdown milestones.
+    AUD-SEC-02: Restricted strictly to first-run bootstrap (zero existing users).
     """
+    from sqlalchemy import func
+    user_count_res = await db.execute(select(func.count(User.id)))
+    existing_users_count = user_count_res.scalar() or 0
+    if existing_users_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="First-run setup wizard is locked: system already initialized. Sign in as Super Admin to manage tenants."
+        )
+
     # 1. Check if user already exists
     existing_user_res = await db.execute(select(User).where(User.email == payload.admin_email))
     user = existing_user_res.scalar_one_or_none()
@@ -332,12 +342,11 @@ async def remove_company_logo(
 
 @router.get("/logo")
 async def get_company_logo(
-    tenant_id: Optional[str] = None,
     tenant: Tenant = Depends(get_current_tenant),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Serves company branding logo directly as an image stream with browser caching.
+    Serves company branding logo directly as an image stream with browser caching (tenant-scoped).
     """
     import base64
     from fastapi.responses import Response
@@ -345,15 +354,6 @@ async def get_company_logo(
     from app.core.config import settings
 
     target_tenant = tenant
-    if tenant_id:
-        try:
-            t_uuid = uuid.UUID(tenant_id)
-            t_res = await db.execute(select(Tenant).where(Tenant.id == t_uuid))
-            found = t_res.scalar_one_or_none()
-            if found:
-                target_tenant = found
-        except Exception:
-            pass
 
     # 1. Try MinIO S3
     if target_tenant.logo_s3_key:

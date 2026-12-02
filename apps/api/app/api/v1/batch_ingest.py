@@ -107,12 +107,14 @@ async def upload_multiple_statements(
             })
             continue
 
-        # 2. Parse bank statement first (before saving to S3/DB) so password-protected PDFs are caught cleanly
+        # 2. Parse bank statement first in worker thread (AUD-PERF-04: prevent event-loop blocking)
         try:
-            parsed = BankStatementParser.parse_pdf(
+            import asyncio
+            parsed = await asyncio.to_thread(
+                BankStatementParser.parse_pdf,
                 contents,
                 filename=file.filename or "",
-                password=password.strip() if password else None
+                password=password.strip() if password else None,
             )
             if parsed.get("needs_password"):
                 job_manifest.append({
@@ -344,12 +346,14 @@ async def upload_multiple_expenses(
             continue
 
         try:
-            # Parse bill/invoice first to check for PDF encryption before storing
-            parsed = StatutoryBillAnalyzer.parse_bill_or_invoice(
+            # Parse bill/invoice in worker thread (AUD-PERF-04: prevent event-loop blocking)
+            import asyncio
+            parsed = await asyncio.to_thread(
+                StatutoryBillAnalyzer.parse_bill_or_invoice,
                 file_bytes=contents,
                 filename=file.filename or "",
                 company_gstin=tenant.gstin,
-                password=password.strip() if password else None
+                password=password.strip() if password else None,
             )
             if parsed.get("needs_password"):
                 job_manifest.append({

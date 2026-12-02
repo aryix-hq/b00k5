@@ -71,7 +71,7 @@ Authenticates credentials, enforces token-bucket rate limiting, and issues a JWT
   ```json
   {
     "email": "founder@yourstartup.com",
-    "name": "Vikram Sharma",
+    "name": "Raghavendra Rao",
     "google_id": "1049281729481928"
   }
   ```

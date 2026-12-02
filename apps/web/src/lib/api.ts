@@ -49,6 +49,7 @@ export async function fetchRawApi(endpoint: string, options: RequestInit = {}): 
   };
 
   const response = await fetch(`${getApiBase()}${endpoint}`, {
+    credentials: 'include',
     ...options,
     headers,
   });

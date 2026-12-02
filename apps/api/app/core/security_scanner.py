@@ -22,8 +22,8 @@ def validate_file_header(file_bytes: bytes, filename: str = "") -> bool:
     if not file_bytes:
         return False
 
-    # Check standard PDF header (allow search within first 1024 bytes for linearized / BOM PDFs)
-    if b"%PDF-" in file_bytes[:1024] or b"%PDF" in file_bytes[:8192] or b"%%EOF" in file_bytes[-2048:] or b"/Encrypt" in file_bytes:
+    # Check standard PDF header (allow search within first 8192 bytes for linearized / BOM PDFs)
+    if b"%PDF" in file_bytes[:8192]:
         return True
 
     # JPEG Magic Bytes
@@ -40,17 +40,11 @@ def validate_file_header(file_bytes: bytes, filename: str = "") -> bool:
         return True
 
     # XML formats (ITR XML exports)
-    if filename.lower().endswith((".xml", ".html")) and lstrip_bytes.startswith((b"<?xml", b"<ITR", b"<itr", b"<!DOCTYPE", b"<")):
+    if filename.lower().endswith(".xml") and lstrip_bytes.startswith((b"<?xml", b"<ITR", b"<itr")):
         return True
 
     # Statutory text / CSV formats
     if filename.lower().endswith((".csv", ".txt")):
-        return True
-
-    # ITR or statutory keyword fallback within first 8192 bytes
-    if any(k in file_bytes[:8192].lower() for k in (
-        b"<itr", b"itr-", b"income tax", b"acknowledgement", b"incometax", b"form itr", b"assessment year", b"pan:"
-    )):
         return True
 
     return False
@@ -104,11 +98,10 @@ def validate_uploaded_document_safety(
         return _fail("Security Violation [SEC-05]: Executable binary content is forbidden.")
 
     # PDF security checks
-    is_pdf = b"%PDF" in file_bytes[:8192] or b"%%EOF" in file_bytes[-2048:]
+    is_pdf = b"%PDF" in file_bytes[:8192]
     if is_pdf:
-        upper_slice = file_bytes[:min(len(file_bytes), 512 * 1024)]
-        for forbidden_tag in (b"/Launch", b"/RichMedia"):
-            if forbidden_tag in upper_slice:
+        for forbidden_tag in (b"/Launch", b"/RichMedia", b"/JavaScript", b"/JS"):
+            if forbidden_tag in file_bytes:
                 return _fail(
                     f"Security Violation [SEC-05]: Active or executable PDF content ({forbidden_tag.decode('ascii', errors='ignore')}) is forbidden."
                 )

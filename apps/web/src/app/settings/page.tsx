@@ -137,7 +137,7 @@ export default function SettingsPage() {
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
       if (tenantId) headers['X-Tenant-ID'] = tenantId;
-      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/upload-logo${token ? `?token=${encodeURIComponent(token)}` : ''}${tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
+      const url = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/setup/upload-logo${tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`;
       const res = await fetch(url, {
         method: 'POST',
         headers,
@@ -497,7 +497,7 @@ export default function SettingsPage() {
                       value={profile.legal_name}
                       readOnly={true}
                       className="w-full px-3 py-2 bg-slate-950/60 border border-slate-800 rounded-lg text-sm text-slate-300 cursor-not-allowed font-medium focus:outline-none"
-                      placeholder="e.g. Acme Labs Pvt Ltd"
+                      placeholder="e.g. Vortex AI Systems Pvt Ltd"
                     />
                   </div>
 

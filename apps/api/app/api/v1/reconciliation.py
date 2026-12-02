@@ -298,6 +298,8 @@ async def upload_bank_statement(
 @router.get("/statements", response_model=List[BankStatementResponse])
 async def list_statements(
     fy: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -322,7 +324,7 @@ async def list_statements(
         BankStatement.statement_from.asc().nulls_last(),
         BankStatement.statement_to.asc().nulls_last(),
         BankStatement.created_at.asc()
-    )
+    ).limit(limit).offset(offset)
     res = await db.execute(stmt)
     return res.scalars().all()
 
@@ -632,6 +634,9 @@ async def batch_allocate_lines(
         line = await db.get(BankStatementLine, item.line_id)
         if not line or line.tenant_id != tenant.id:
             continue
+        if line.reconciliation_status == "reconciled":
+            results.append({"line_id": str(line.id), "status": "already_reconciled_skipped"})
+            continue
 
         # If user explicitly chooses to keep in suspense (Code 2099)
         if item.category_tag == "suspense" or item.target_account_code == "2099":
@@ -789,6 +794,19 @@ async def allocate_suspense(
     db.add(entry)
     await db.flush()
 
+    existing_suspense = (await db.execute(
+        select(JournalEntry).where(
+            JournalEntry.tenant_id == tenant.id,
+            JournalEntry.reference_type == "suspense_posting",
+            JournalEntry.reference_id == line.id
+        )
+    )).scalar_one_or_none()
+    if not existing_suspense:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot allocate from Suspense: no prior suspense posting journal exists for this statement line."
+        )
+
     if is_deposit:
         # Clear Suspense (Debit 2099), Recognize in Target Account (Credit)
         db.add_all([
@@ -831,6 +849,8 @@ async def confirm_line_match(
     line = (await db.execute(stmt)).scalar_one_or_none()
     if not line:
         raise HTTPException(status_code=404, detail="Statement line not found")
+    if line.reconciliation_status == "reconciled":
+        raise HTTPException(status_code=409, detail="Statement line is already reconciled; unreconcile first to re-match.")
 
     bank_acc = await LedgerService.get_account_by_code(db, tenant.id, "1010")
     ar_acc = await LedgerService.get_account_by_code(db, tenant.id, "1020")
@@ -987,6 +1007,8 @@ async def route_line_to_suspense(
     line = (await db.execute(stmt)).scalar_one_or_none()
     if not line:
         raise HTTPException(status_code=404, detail="Statement line not found")
+    if line.reconciliation_status == "reconciled":
+        raise HTTPException(status_code=409, detail="Statement line is already reconciled; unreconcile first to re-match.")
 
     bank_acc = await LedgerService.get_account_by_code(db, tenant.id, "1010")
     suspense_acc = await LedgerService.get_account_by_code(db, tenant.id, "2099")
@@ -1035,4 +1057,70 @@ async def route_line_to_suspense(
         "line_id": str(line.id),
         "journal_entry_number": jv_number
     }
+
+
+@router.post("/lines/{line_id}/unreconcile", dependencies=[Depends(require_owner)])
+async def unreconcile_statement_line(
+    line_id: uuid.UUID,
+    reason: str = "Reversal requested by user",
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    AUD-BIZ-02: Reverses a reconciled statement line by posting a contra-reversal JournalEntry
+    (preserving historical GL immutability) and resetting the line status to 'unmatched'.
+    """
+    tenant = ctx.tenant
+    current_user = ctx.user
+    stmt = select(BankStatementLine).where(
+        BankStatementLine.id == line_id,
+        BankStatementLine.tenant_id == tenant.id
+    )
+    line = (await db.execute(stmt)).scalar_one_or_none()
+    if not line:
+        raise HTTPException(status_code=404, detail="Statement line not found")
+    if line.reconciliation_status != "reconciled":
+        raise HTTPException(status_code=400, detail="Only reconciled lines can be unreconciled.")
+
+    if line.matched_journal_entry_id:
+        orig_je = await db.get(JournalEntry, line.matched_journal_entry_id)
+        if orig_je and orig_je.tenant_id == tenant.id and orig_je.reference_type in (
+            "bank_reconciliation", "suspense_allocation", "suspense_posting", "bank_charge", "bank_interest"
+        ):
+            orig_lines = (await db.execute(
+                select(JournalLine).where(JournalLine.journal_entry_id == orig_je.id)
+            )).scalars().all()
+            rev_num = f"JV-UNRECON-{line.line_number}-{uuid.uuid4().hex[:6].upper()}"
+            rev_je = JournalEntry(
+                tenant_id=tenant.id,
+                entry_number=rev_num,
+                entry_date=date.today(),
+                reference_type="bank_unreconcile_reversal",
+                reference_id=line.id,
+                narration=f"Unreconcile reversal of {orig_je.entry_number}: {reason}",
+                status="posted",
+                is_posted=True,
+                created_by=current_user.id
+            )
+            db.add(rev_je)
+            await db.flush()
+            db.add_all([
+                JournalLine(
+                    journal_entry_id=rev_je.id,
+                    tenant_id=tenant.id,
+                    account_id=ol.account_id,
+                    debit_amount=ol.credit_amount,
+                    credit_amount=ol.debit_amount,
+                    description=f"Contra reversal of {orig_je.entry_number}"
+                )
+                for ol in orig_lines
+            ])
+
+    line.reconciliation_status = "pending"
+    line.reconciliation_tier = None
+    line.matched_journal_entry_id = None
+    line.confidence_score = Decimal("0.00")
+    line.notes = f"Unreconciled: {reason}"
+    await db.commit()
+    return {"success": True, "line_id": str(line.id), "status": "pending"}
 

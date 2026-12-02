@@ -38,6 +38,8 @@ router = APIRouter()
 async def list_employees(
     status_filter: Optional[str] = Query(None, alias="status"),
     department: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: IAMContext = Depends(require_ca_or_owner),
     db: AsyncSession = Depends(get_db)
 ):
@@ -51,7 +53,7 @@ async def list_employees(
     if department:
         query = query.where(Employee.department == department)
 
-    query = query.order_by(Employee.employee_code.asc())
+    query = query.order_by(Employee.employee_code.asc()).limit(limit).offset(offset)
     res = await db.execute(query)
     return res.scalars().all()
 

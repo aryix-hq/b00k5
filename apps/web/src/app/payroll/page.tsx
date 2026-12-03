@@ -92,7 +92,7 @@ export default function PayrollPage() {
       const created = await fetchApi('/api/v1/payroll/employees', {
         method: 'POST',
         body: JSON.stringify({
-          employee_code: `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+          employee_code: `EMP-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
           first_name: empFirst,
           last_name: empLast,
           email: empEmail,

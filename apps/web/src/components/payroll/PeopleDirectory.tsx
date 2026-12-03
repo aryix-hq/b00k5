@@ -37,6 +37,7 @@ export function PeopleDirectory({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteFirst, setInviteFirst] = useState('');
   const [inviteLast, setInviteLast] = useState('');
+  const [inviteDesignation, setInviteDesignation] = useState('Software Engineer');
   const [inviteCtc, setInviteCtc] = useState('800000');
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -51,6 +52,7 @@ export function PeopleDirectory({
           email: inviteEmail.trim(),
           first_name: inviteFirst.trim(),
           last_name: inviteLast.trim(),
+          designation: inviteDesignation.trim() || 'Associate',
           annual_ctc: Number(inviteCtc || 600000),
         }),
       });
@@ -220,36 +222,58 @@ export function PeopleDirectory({
               </div>
             ) : (
               <form onSubmit={sendInvite} className="space-y-3">
-                <input
-                  required
-                  type="email"
-                  placeholder="Employee work email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
-                />
-                <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs text-slate-400">Employee Work Email</label>
                   <input
-                    placeholder="First name"
-                    value={inviteFirst}
-                    onChange={(e) => setInviteFirst(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
-                  />
-                  <input
-                    placeholder="Last name"
-                    value={inviteLast}
-                    onChange={(e) => setInviteLast(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    required
+                    type="email"
+                    placeholder="name@company.in"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
                   />
                 </div>
-                <input
-                  type="number"
-                  min={100000}
-                  placeholder="Annual CTC (INR)"
-                  value={inviteCtc}
-                  onChange={(e) => setInviteCtc(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
-                />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">First Name</label>
+                    <input
+                      placeholder="First name"
+                      value={inviteFirst}
+                      onChange={(e) => setInviteFirst(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Last Name</label>
+                    <input
+                      placeholder="Last name"
+                      value={inviteLast}
+                      onChange={(e) => setInviteLast(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Designation</label>
+                    <input
+                      placeholder="e.g. Product Manager"
+                      value={inviteDesignation}
+                      onChange={(e) => setInviteDesignation(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Annual CTC (INR ₹)</label>
+                    <input
+                      type="number"
+                      min={100000}
+                      value={inviteCtc}
+                      onChange={(e) => setInviteCtc(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    />
+                  </div>
+                </div>
                 <button
                   disabled={submitting}
                   type="submit"

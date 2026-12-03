@@ -49,7 +49,7 @@ export function StatutoryExportsPanel({ activeRun }: Props) {
         <button
           key={ex.label}
           onClick={() => download(ex.path, ex.file)}
-          className="min-h-[44px] flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-left text-sm font-medium text-white hover:border-emerald-500/50 hover:bg-slate-900"
+          className="min-h-11 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-left text-sm font-medium text-white hover:border-emerald-500/50 hover:bg-slate-900"
         >
           <span>{ex.label}</span>
           <Download className="h-4 w-4 text-emerald-400" />

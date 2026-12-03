@@ -210,7 +210,7 @@ export function PayrollRunWizard({
                 aria-label="Payroll month"
                 value={newMonth}
                 onChange={(e) => setNewMonth(Number(e.target.value))}
-                className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
               >
                 {MONTH_NAMES.map((m, i) => (
                   <option key={m} value={i + 1}>{m}</option>
@@ -221,11 +221,11 @@ export function PayrollRunWizard({
                 type="number"
                 value={newYear}
                 onChange={(e) => setNewYear(Number(e.target.value))}
-                className="min-h-[44px] w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                className="min-h-11 w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
               />
               <button
                 onClick={() => onCreateRun(newMonth, newYear)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
               >
                 <Play className="h-4 w-4" /> Create Run
               </button>
@@ -234,7 +234,7 @@ export function PayrollRunWizard({
             <button
               disabled={!!busyAction}
               onClick={() => runAction('Submit for Approval', `/api/v1/payroll/runs/${activeRun.id}/submit-approval`)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               <Send className="h-4 w-4" /> Submit for Approval
             </button>
@@ -243,13 +243,13 @@ export function PayrollRunWizard({
               <button
                 disabled={!!busyAction}
                 onClick={() => runAction('Approve & Lock', `/api/v1/payroll/runs/${activeRun.id}/lock-and-post-accrual`)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
                 <ShieldCheck className="h-4 w-4" /> Approve & Lock Payroll
               </button>
               <button
                 onClick={() => setShowRejectBox((v) => !v)}
-                className="min-h-[44px] rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
+                className="min-h-11 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
               >
                 Return for Edits
               </button>
@@ -258,7 +258,7 @@ export function PayrollRunWizard({
             <button
               disabled={!!busyAction}
               onClick={() => runAction('Lock Payroll', `/api/v1/payroll/runs/${activeRun.id}/lock-and-post-accrual`)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               <Lock className="h-4 w-4" /> Lock & Prepare Payouts
             </button>
@@ -266,14 +266,14 @@ export function PayrollRunWizard({
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=hdfc`, `${activeRun.run_number}_bank_cms.csv`)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
               >
                 <Download className="h-4 w-4" /> Bank CMS CSV
               </button>
               <button
                 disabled={!!busyAction}
                 onClick={() => runAction('Mark Paid', `/api/v1/payroll/runs/${activeRun.id}/post-disbursement`)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4" /> Mark Salaries Paid
               </button>
@@ -281,7 +281,7 @@ export function PayrollRunWizard({
           ) : (
             <button
               onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/epfo-ecr`, `${activeRun.run_number}_epfo_ecr.txt`)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
+              className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
             >
               <Download className="h-4 w-4" /> Download EPFO ECR
             </button>
@@ -296,7 +296,7 @@ export function PayrollRunWizard({
             value={rejectReason}
             onChange={(e) => setRejectReason(e.target.value)}
             placeholder="Reason for returning payroll run (min 3 chars)..."
-            className="min-h-[44px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+            className="min-h-11 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
           />
           <button
             disabled={rejectReason.trim().length < 3 || !!busyAction}
@@ -305,7 +305,7 @@ export function PayrollRunWizard({
               setShowRejectBox(false);
               setRejectReason('');
             }}
-            className="min-h-[44px] rounded-lg bg-amber-600 px-4 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-amber-600 px-4 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
           >
             Confirm Return
           </button>
@@ -352,7 +352,7 @@ export function PayrollRunWizard({
           </div>
           <button
             onClick={onNavigatePeople}
-            className="min-h-[44px] shrink-0 rounded-lg border border-amber-600/60 px-4 text-xs font-medium text-amber-200 hover:bg-amber-900/40"
+            className="min-h-11 shrink-0 rounded-lg border border-amber-600/60 px-4 text-xs font-medium text-amber-200 hover:bg-amber-900/40"
           >
             Fix in People Directory
           </button>
@@ -366,7 +366,7 @@ export function PayrollRunWizard({
             <button
               key={r.id}
               onClick={() => onSelectRun(r.id)}
-              className={`min-h-[44px] rounded-lg border px-3 text-xs font-medium transition ${
+              className={`min-h-11 rounded-lg border px-3 text-xs font-medium transition ${
                 activeRun?.id === r.id
                   ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'
                   : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
@@ -418,7 +418,7 @@ export function PayrollRunWizard({
                             handleAdjustPayslip(slip, { loss_of_pay_days: v });
                           }
                         }}
-                        className="min-h-[44px] w-20 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
+                        className="min-h-11 w-20 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
                       />
                     </td>
                     <td className="px-4 py-3">
@@ -435,7 +435,7 @@ export function PayrollRunWizard({
                             handleAdjustPayslip(slip, { bonus_or_arrears: v });
                           }
                         }}
-                        className="min-h-[44px] w-24 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
+                        className="min-h-11 w-24 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
                       />
                     </td>
                     <td className="px-4 py-3">
@@ -452,7 +452,7 @@ export function PayrollRunWizard({
                             handleAdjustPayslip(slip, { reimbursement_amount: v });
                           }
                         }}
-                        className="min-h-[44px] w-24 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
+                        className="min-h-11 w-24 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
                       />
                     </td>
                     <td className="px-4 py-3 text-slate-200">{fmtINR(slip.gross_earnings)}</td>
@@ -461,7 +461,7 @@ export function PayrollRunWizard({
                     <td className="px-4 py-3 text-right">
                       <button
                         onClick={() => setDrawerSlip(slip)}
-                        className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800"
+                        className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800"
                       >
                         <FileText className="h-3.5 w-3.5" /> Breakdown
                       </button>
@@ -486,7 +486,7 @@ export function PayrollRunWizard({
               <button
                 aria-label="Close drawer"
                 onClick={() => setDrawerSlip(null)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-900"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-900"
               >
                 <X className="h-4 w-4" />
               </button>

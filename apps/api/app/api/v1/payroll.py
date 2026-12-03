@@ -1076,7 +1076,7 @@ async def export_contractor_bank_cms(
 # 6. FEAT-003: INLINE LOP/BONUS, MAKER-CHECKER, ESS, ONBOARDING & WEBHOOKS
 # ============================================================================
 
-@router.patch("/runs/{run_id}/payslips/{payslip_id}", response_model=PayslipResponse)
+@router.patch("/runs/{run_id}/payslips/{payslip_id}", response_model=PayslipResponse, dependencies=[Depends(require_payroll_maker)])
 async def adjust_payslip_inputs(
     run_id: uuid.UUID,
     payslip_id: uuid.UUID,
@@ -1162,7 +1162,7 @@ async def adjust_payslip_inputs(
     return resp
 
 
-@router.post("/runs/{run_id}/submit-approval", response_model=PayrollRunResponse)
+@router.post("/runs/{run_id}/submit-approval", response_model=PayrollRunResponse, dependencies=[Depends(require_payroll_maker)])
 async def submit_payroll_for_approval(
     run_id: uuid.UUID,
     ctx: IAMContext = Depends(require_payroll_maker),
@@ -1185,7 +1185,7 @@ async def submit_payroll_for_approval(
     return run
 
 
-@router.post("/runs/{run_id}/approve", response_model=PayrollRunResponse)
+@router.post("/runs/{run_id}/approve", response_model=PayrollRunResponse, dependencies=[Depends(require_owner)])
 async def approve_payroll_run(
     run_id: uuid.UUID,
     ctx: IAMContext = Depends(require_owner),
@@ -1208,7 +1208,7 @@ async def approve_payroll_run(
     return run
 
 
-@router.post("/runs/{run_id}/reject", response_model=PayrollRunResponse)
+@router.post("/runs/{run_id}/reject", response_model=PayrollRunResponse, dependencies=[Depends(require_owner)])
 async def reject_payroll_run(
     run_id: uuid.UUID,
     payload: PayrollRejectRequest,
@@ -1230,7 +1230,7 @@ async def reject_payroll_run(
     return run
 
 
-@router.post("/employees/invite", status_code=status.HTTP_201_CREATED)
+@router.post("/employees/invite", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_payroll_maker)])
 async def invite_employee_self_onboarding(
     payload: EmployeeInviteRequest,
     ctx: IAMContext = Depends(require_payroll_maker),
@@ -1399,7 +1399,7 @@ async def get_ess_profile(
     }
 
 
-@router.put("/ess/me", response_model=EmployeeResponse)
+@router.put("/ess/me", response_model=EmployeeResponse, dependencies=[Depends(require_any_employee)])
 async def update_ess_profile(
     payload: ESSProfileUpdateRequest,
     ctx: IAMContext = Depends(require_any_employee),
@@ -1421,7 +1421,7 @@ async def update_ess_profile(
     return emp
 
 
-@router.post("/ess/tax-declarations", response_model=EmployeeTaxDeclarationResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/ess/tax-declarations", response_model=EmployeeTaxDeclarationResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_employee)])
 async def submit_ess_tax_declaration(
     payload: EmployeeTaxDeclarationBase,
     ctx: IAMContext = Depends(require_any_employee),

@@ -121,7 +121,7 @@ export default function EmployeeSelfServicePage() {
             {employee && (
               <button
                 onClick={downloadForm16}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
               >
                 <Download className="h-4 w-4" /> Download Form 16 PDF
               </button>
@@ -173,13 +173,13 @@ export default function EmployeeSelfServicePage() {
                     placeholder="Phone"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                   />
                   <select
                     aria-label="Tax regime"
                     value={taxRegime}
                     onChange={(e) => setTaxRegime(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                   >
                     <option value="new_115bac">New Regime (Sec 115BAC)</option>
                     <option value="old_regime">Old Regime (Chapter VI-A)</option>
@@ -188,25 +188,25 @@ export default function EmployeeSelfServicePage() {
                     placeholder="Bank Name"
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                   />
                   <input
                     placeholder="Account Number"
                     value={bankAcc}
                     onChange={(e) => setBankAcc(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                   />
                   <input
                     placeholder="IFSC Code"
                     value={bankIfsc}
                     onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                   />
                 </div>
                 <button
                   disabled={saving}
                   type="submit"
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Changes'}
                 </button>

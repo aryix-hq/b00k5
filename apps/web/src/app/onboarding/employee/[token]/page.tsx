@@ -90,24 +90,24 @@ export default function EmployeeSelfOnboardingPage() {
         ) : (
           <form onSubmit={submit} className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input required placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
-              <input required placeholder="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input required placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input required placeholder="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input required maxLength={10} minLength={10} placeholder="PAN (e.g. ABCDE1234F)" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
-              <input placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input required maxLength={10} minLength={10} placeholder="PAN (e.g. ABCDE1234F)" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
             </div>
-            <input required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            <input required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <input required placeholder="Bank Account Number" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
-              <input required maxLength={11} minLength={11} placeholder="IFSC Code (11 chars)" value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input required placeholder="Bank Account Number" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+              <input required maxLength={11} minLength={11} placeholder="IFSC Code (11 chars)" value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
             </div>
-            <select aria-label="Tax regime" value={taxRegime} onChange={(e) => setTaxRegime(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white">
+            <select aria-label="Tax regime" value={taxRegime} onChange={(e) => setTaxRegime(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white">
               <option value="new_115bac">New Tax Regime (Sec 115BAC)</option>
               <option value="old_regime">Old Tax Regime (Chapter VI-A)</option>
             </select>
-            <input required minLength={8} type="password" placeholder="Create ESS Password (min 8 chars)" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
-            <button disabled={submitting} type="submit" className="min-h-[44px] w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+            <input required minLength={8} type="password" placeholder="Create ESS Password (min 8 chars)" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            <button disabled={submitting} type="submit" className="min-h-11 w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
               {submitting ? 'Submitting...' : 'Complete Onboarding'}
             </button>
           </form>

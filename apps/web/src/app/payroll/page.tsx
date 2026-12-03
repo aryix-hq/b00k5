@@ -144,7 +144,7 @@ export default function PayrollPage() {
             </div>
             <Link
               href="/payroll/me"
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
+              className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
             >
               <UserCheck className="h-4 w-4 text-emerald-400" /> My Payslips (ESS)
             </Link>
@@ -161,7 +161,7 @@ export default function PayrollPage() {
                 <button
                   key={t.id}
                   onClick={() => setActiveTab(t.id as 'run' | 'people' | 'statutory')}
-                  className={`min-h-[44px] inline-flex items-center gap-2 rounded-lg px-4 text-sm font-medium transition ${
+                  className={`min-h-11 inline-flex items-center gap-2 rounded-lg px-4 text-sm font-medium transition ${
                     activeTab === t.id
                       ? 'bg-emerald-600 text-white'
                       : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -218,27 +218,27 @@ export default function PayrollPage() {
               <button
                 aria-label="Close modal"
                 onClick={() => setShowAddEmployee(false)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-900"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-900"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleAddEmployee} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <input required placeholder="First Name" value={empFirst} onChange={(e) => setEmpFirst(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
-                <input required placeholder="Last Name" value={empLast} onChange={(e) => setEmpLast(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required placeholder="First Name" value={empFirst} onChange={(e) => setEmpFirst(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required placeholder="Last Name" value={empLast} onChange={(e) => setEmpLast(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
-              <input required type="email" placeholder="Work Email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              <input required type="email" placeholder="Work Email" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               <div className="grid grid-cols-2 gap-3">
-                <input required maxLength={10} minLength={10} placeholder="PAN" value={empPan} onChange={(e) => setEmpPan(e.target.value.toUpperCase())} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
-                <input required type="number" min={100000} placeholder="Annual CTC" value={empCtc} onChange={(e) => setEmpCtc(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required maxLength={10} minLength={10} placeholder="PAN" value={empPan} onChange={(e) => setEmpPan(e.target.value.toUpperCase())} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required type="number" min={100000} placeholder="Annual CTC" value={empCtc} onChange={(e) => setEmpCtc(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
-              <input required placeholder="Bank Name" value={empBank} onChange={(e) => setEmpBank(e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              <input required placeholder="Bank Name" value={empBank} onChange={(e) => setEmpBank(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               <div className="grid grid-cols-2 gap-3">
-                <input required placeholder="Account Number" value={empAcc} onChange={(e) => setEmpAcc(e.target.value)} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
-                <input required maxLength={11} minLength={11} placeholder="IFSC Code" value={empIfsc} onChange={(e) => setEmpIfsc(e.target.value.toUpperCase())} className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required placeholder="Account Number" value={empAcc} onChange={(e) => setEmpAcc(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+                <input required maxLength={11} minLength={11} placeholder="IFSC Code" value={empIfsc} onChange={(e) => setEmpIfsc(e.target.value.toUpperCase())} className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
-              <button type="submit" className="min-h-[44px] w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500">
+              <button type="submit" className="min-h-11 w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500">
                 Save Employee
               </button>
             </form>

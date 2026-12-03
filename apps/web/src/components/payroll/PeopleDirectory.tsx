@@ -54,7 +54,8 @@ export function PeopleDirectory({
           annual_ctc: Number(inviteCtc || 600000),
         }),
       });
-      const fullLink = `${window.location.origin}${res.onboarding_path}`;
+      const baseOrigin = typeof globalThis !== 'undefined' && globalThis.location ? globalThis.location.origin : '';
+      const fullLink = `${baseOrigin}${res.onboarding_path}`;
       setInviteLink(fullLink);
       showToast('Self-onboarding invite created', 'success');
       await onRefresh();
@@ -77,13 +78,13 @@ export function PeopleDirectory({
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <button
             onClick={() => setShowInvite(true)}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500"
+            className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500"
           >
             <Mail className="h-4 w-4" /> Send Self-Onboarding Invite
           </button>
           <button
             onClick={onOpenAddEmployee}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 px-5 text-sm text-slate-200 hover:bg-slate-800"
+            className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-5 text-sm text-slate-200 hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" /> Add Employee Manually
           </button>
@@ -100,7 +101,7 @@ export function PeopleDirectory({
             <button
               key={tab}
               onClick={() => setFilter(tab)}
-              className={`min-h-[44px] rounded-lg border px-4 text-xs font-medium capitalize ${
+              className={`min-h-11 rounded-lg border px-4 text-xs font-medium capitalize ${
                 filter === tab
                   ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'
                   : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
@@ -116,19 +117,19 @@ export function PeopleDirectory({
               setInviteLink(null);
               setShowInvite(true);
             }}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
+            className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
           >
             <Mail className="h-4 w-4" /> Invite Employee
           </button>
           <button
             onClick={onOpenAddEmployee}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
+            className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" /> Add Employee
           </button>
           <button
             onClick={onOpenQuickPay}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
+            className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 text-sm text-slate-200 hover:bg-slate-800"
           >
             <Send className="h-4 w-4" /> Quick-Pay Contractor
           </button>
@@ -196,7 +197,7 @@ export function PeopleDirectory({
               <button
                 aria-label="Close invite modal"
                 onClick={() => setShowInvite(false)}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-900"
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-900"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -211,7 +212,7 @@ export function PeopleDirectory({
                       navigator.clipboard.writeText(inviteLink);
                       showToast('Link copied', 'success');
                     }}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded bg-slate-800 text-white"
+                    className="min-h-11 min-w-11 inline-flex items-center justify-center rounded bg-slate-800 text-white"
                   >
                     <Copy className="h-4 w-4" />
                   </button>
@@ -225,20 +226,20 @@ export function PeopleDirectory({
                   placeholder="Employee work email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                  className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <input
                     placeholder="First name"
                     value={inviteFirst}
                     onChange={(e) => setInviteFirst(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
                   />
                   <input
                     placeholder="Last name"
                     value={inviteLast}
                     onChange={(e) => setInviteLast(e.target.value)}
-                    className="min-h-[44px] rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
                   />
                 </div>
                 <input
@@ -247,12 +248,12 @@ export function PeopleDirectory({
                   placeholder="Annual CTC (INR)"
                   value={inviteCtc}
                   onChange={(e) => setInviteCtc(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
+                  className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white"
                 />
                 <button
                   disabled={submitting}
                   type="submit"
-                  className="min-h-[44px] w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="min-h-11 w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   {submitting ? 'Generating...' : 'Generate Onboarding Link'}
                 </button>

@@ -1,8 +1,11 @@
 try:
     from celery import Celery
+    from celery.schedules import crontab
     HAVE_CELERY = True
 except ImportError:
     HAVE_CELERY = False
+    def crontab(*args, **kwargs):
+        return None
     class Celery:
         def __init__(self, *args, **kwargs):
             self.conf = {}
@@ -40,5 +43,17 @@ celery_app.conf.update(
         "workers.gdrive_sync_worker.*": {"queue": "gdrive_queue"},
         "app.workers.gdrive_sync_worker.*": {"queue": "gdrive_queue"},
         "tasks.backup_database_to_gdrive": {"queue": "gdrive_queue"},
-    }
+    },
+    beat_schedule={
+        "nightly-db-backup-0200-ist": {
+            "task": "tasks.backup_database_to_gdrive",
+            "schedule": crontab(hour=2, minute=0),
+            "options": {"queue": "gdrive_queue"},
+        },
+        "periodic-db-snapshot-6h": {
+            "task": "tasks.backup_database_to_gdrive",
+            "schedule": crontab(minute=0, hour="*/6"),
+            "options": {"queue": "gdrive_queue"},
+        },
+    },
 )

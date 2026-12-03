@@ -27,10 +27,14 @@ USER_ID = "33333333-3333-3333-3333-333333333333"
 
 @pytest.fixture(scope="session")
 def auth_token():
-    """Retrieves a live JWT access token for Tenant 1 via the running API."""
+    """Retrieves a live JWT access token via /api/v1/auth/login (configured via env)."""
+    email = os.getenv("B00K5_E2E_EMAIL")
+    password = os.getenv("B00K5_E2E_PASSWORD")
+    if not email or not password:
+        pytest.skip("Set B00K5_E2E_EMAIL and B00K5_E2E_PASSWORD to run live Selenium UAT")
     resp = requests.post(
-        f"{BASE_API_URL}/api/v1/auth/google/login",
-        json={"email": "admin@acme.corp", "name": "Vikram Sharma", "tenant_id": TENANT_ID},
+        f"{BASE_API_URL}/api/v1/auth/login",
+        json={"email": email, "password": password},
         timeout=10,
     )
     assert resp.status_code == 200, f"Auth login failed: {resp.status_code} {resp.text}"

@@ -18,6 +18,7 @@ from app.schemas.payroll import (
     PayrollRunCreate, PayrollRunResponse, PayrollRunDetailResponse,
     PayslipResponse, PayslipAdjustmentRequest, PayrollRejectRequest,
     EmployeeInviteRequest, EmployeeOnboardingCompleteRequest, ESSProfileUpdateRequest,
+    BulkEmployeeInviteRequest, RazorpayXConfigRequest,
     EmployeeTaxDeclarationBase,
     EmployeeTaxDeclarationCreate, EmployeeTaxDeclarationResponse,
     Form16Response,
@@ -27,9 +28,9 @@ from app.schemas.payroll import (
     Form16AResponse, QuickContractorPaymentRequest
 )
 from app.services.payroll_service import PayrollService
-from app.services.payout_adapter import RazorpayXPayoutAdapter
+from app.services.payout_adapter import RazorpayXPayoutAdapter, BankCMSAdapter, PayoutRecipient
 from app.core.iam import require_owner, require_ca_or_owner, require_payroll_maker, require_any_employee, set_postgres_session_context, IAMContext
-from app.core.security import get_password_hash, decrypt_secret
+from app.core.security import get_password_hash, decrypt_secret, encrypt_secret
 from app.core.fiscal_year import get_or_create_fiscal_year
 
 router = APIRouter()
@@ -1515,3 +1516,132 @@ async def razorpayx_payout_webhook(
         slip.payout_status = "failed"
     await db.commit()
     return {"status": "ok", "payslip_id": str(slip.id), "payout_status": slip.payout_status}
+
+
+@router.post("/employees/bulk-invite", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_payroll_maker)])
+async def bulk_invite_employees(
+    payload: BulkEmployeeInviteRequest,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Creates single-use 7-day onboarding tokens for a batch of employees."""
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    profile = dict(ctx.tenant.statutory_profile or {})
+    pending = dict(profile.get("pending_employee_invites", {}))
+    created_invites = []
+    for item in payload.invites:
+        token = secrets.token_urlsafe(32)
+        inv = TenantInvitation(
+            tenant_id=ctx.tenant.id,
+            email=item.email.strip().lower(),
+            role="employee",
+            token=token,
+            invited_by=ctx.user.id,
+            expires_at=expires_at,
+            is_accepted=False,
+        )
+        db.add(inv)
+        pending[token[:16]] = {
+            "first_name": item.first_name or "",
+            "last_name": item.last_name or "",
+            "designation": item.designation,
+            "department": item.department,
+            "annual_ctc": str(item.annual_ctc),
+            "employment_type": item.employment_type,
+        }
+        created_invites.append({
+            "email": inv.email,
+            "token": token,
+            "onboarding_path": f"/onboarding/employee/{token}",
+        })
+    profile["pending_employee_invites"] = pending
+    ctx.tenant.statutory_profile = profile
+    await db.commit()
+    return {"count": len(created_invites), "invites": created_invites}
+
+
+@router.get("/integrations/razorpayx", dependencies=[Depends(require_payroll_maker)])
+async def get_razorpayx_integration_status(ctx: IAMContext = Depends(require_payroll_maker)):
+    """Returns whether RazorpayX Payouts is configured for this tenant (never exposes secrets)."""
+    profile = ctx.tenant.statutory_profile or {}
+    return {
+        "configured": bool(profile.get("razorpayx_key_id_enc") and profile.get("razorpayx_key_secret_enc") and profile.get("razorpayx_account_number")),
+        "source_account_number": profile.get("razorpayx_account_number") or "",
+        "webhook_configured": bool(profile.get("razorpayx_webhook_secret_enc")),
+    }
+
+
+@router.post("/integrations/razorpayx", dependencies=[Depends(require_owner)])
+async def configure_razorpayx_integration(
+    payload: RazorpayXConfigRequest,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Owner-only: stores encrypted RazorpayX API credentials in tenant statutory_profile."""
+    profile = dict(ctx.tenant.statutory_profile or {})
+    profile["razorpayx_key_id_enc"] = encrypt_secret(payload.key_id.strip())
+    profile["razorpayx_key_secret_enc"] = encrypt_secret(payload.key_secret.strip())
+    profile["razorpayx_account_number"] = payload.source_account_number.strip()
+    if payload.webhook_secret:
+        profile["razorpayx_webhook_secret_enc"] = encrypt_secret(payload.webhook_secret.strip())
+    ctx.tenant.statutory_profile = profile
+    await db.commit()
+    return {"status": "configured", "source_account_number": profile["razorpayx_account_number"]}
+
+
+@router.post("/runs/{run_id}/disburse-payouts", dependencies=[Depends(require_owner)])
+async def disburse_payroll_via_adapter(
+    run_id: uuid.UUID,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Checker (Owner): initiates salary payouts via RazorpayX (if configured) or BankCMSAdapter."""
+    run = (await db.execute(
+        select(PayrollRun).options(selectinload(PayrollRun.payslips).selectinload(Payslip.employee))
+        .where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status not in ("locked", "approved", "disbursed"):
+        raise HTTPException(status_code=400, detail=f"Run must be approved/locked before disbursal (current: '{run.status}').")
+
+    recipients = [
+        PayoutRecipient(
+            payslip_id=s.id,
+            employee_id=s.employee_id,
+            name=f"{s.employee.first_name} {s.employee.last_name}".strip() if s.employee else s.payslip_number,
+            email=s.employee.email if s.employee else "",
+            account_number=s.employee.bank_account_number if s.employee else "",
+            ifsc_code=s.employee.bank_ifsc_code if s.employee else "",
+            net_amount=Decimal(str(s.net_salary or 0)),
+        )
+        for s in run.payslips
+        if s.payout_status != "paid" and Decimal(str(s.net_salary or 0)) > 0
+    ]
+
+    profile = ctx.tenant.statutory_profile or {}
+    if profile.get("razorpayx_key_id_enc") and profile.get("razorpayx_key_secret_enc") and profile.get("razorpayx_account_number"):
+        adapter = RazorpayXPayoutAdapter(
+            key_id=decrypt_secret(profile["razorpayx_key_id_enc"]),
+            key_secret=decrypt_secret(profile["razorpayx_key_secret_enc"]),
+            source_account_number=profile["razorpayx_account_number"],
+        )
+        adapter_name = "razorpayx"
+    else:
+        adapter = BankCMSAdapter()
+        adapter_name = "bank_cms"
+
+    results = await adapter.initiate_payouts(ctx.tenant.id, run.id, recipients)
+    slip_map = {s.id: s for s in run.payslips}
+    for res in results:
+        s = slip_map.get(res.payslip_id)
+        if s and res.status in ("queued", "processed", "payout_link_issued"):
+            s.payout_status = "processing" if res.status == "queued" else res.status
+            if res.utr:
+                s.payout_utr = res.utr
+    await db.commit()
+    return {
+        "adapter": adapter_name,
+        "count": len(results),
+        "results": [{"payslip_id": str(r.payslip_id), "status": r.status, "provider_ref": r.provider_ref, "error": r.error} for r in results],
+    }

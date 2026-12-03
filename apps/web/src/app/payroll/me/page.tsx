@@ -44,6 +44,15 @@ export default function EmployeeSelfServicePage() {
   const [taxRegime, setTaxRegime] = useState('new_115bac');
   const [saving, setSaving] = useState(false);
 
+  // Chapter VI-A Tax Declaration state
+  const [decFy, setDecFy] = useState('2026-27');
+  const [dec80cLic, setDec80cLic] = useState('0');
+  const [dec80cPpf, setDec80cPpf] = useState('0');
+  const [dec80d, setDec80d] = useState('0');
+  const [dec24b, setDec24b] = useState('0');
+  const [decRent, setDecRent] = useState('0');
+  const [submittingDec, setSubmittingDec] = useState(false);
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -87,6 +96,30 @@ export default function EmployeeSelfServicePage() {
       showToast(err instanceof Error ? err.message : 'Update failed', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const submitTaxDeclaration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingDec(true);
+    try {
+      await fetchApi('/api/v1/payroll/ess/tax-declarations', {
+        method: 'POST',
+        body: JSON.stringify({
+          fiscal_year: decFy,
+          regime: taxRegime,
+          sec_80c_lic: Number(dec80cLic || 0),
+          sec_80c_ppf: Number(dec80cPpf || 0),
+          sec_80d_self_family: Number(dec80d || 0),
+          sec_24b_home_loan_interest: Number(dec24b || 0),
+          annual_rent_paid: Number(decRent || 0),
+        }),
+      });
+      showToast('Chapter VI-A tax declaration submitted', 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Submission failed', 'error');
+    } finally {
+      setSubmittingDec(false);
     }
   };
 
@@ -209,6 +242,43 @@ export default function EmployeeSelfServicePage() {
                   className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </form>
+
+              <form onSubmit={submitTaxDeclaration} className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
+                <h2 className="text-base font-semibold text-white">Chapter VI-A Investment &amp; HRA Declaration</h2>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Fiscal Year</label>
+                    <input value={decFy} onChange={(e) => setDecFy(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Sec 80C LIC (₹)</label>
+                    <input type="number" min={0} value={dec80cLic} onChange={(e) => setDec80cLic(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Sec 80C PPF (₹)</label>
+                    <input type="number" min={0} value={dec80cPpf} onChange={(e) => setDec80cPpf(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Sec 80D Health Ins. (₹)</label>
+                    <input type="number" min={0} value={dec80d} onChange={(e) => setDec80d(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Sec 24(b) Home Loan Int. (₹)</label>
+                    <input type="number" min={0} value={dec24b} onChange={(e) => setDec24b(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Annual Rent Paid (₹)</label>
+                    <input type="number" min={0} value={decRent} onChange={(e) => setDecRent(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                </div>
+                <button
+                  disabled={submittingDec}
+                  type="submit"
+                  className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" /> {submittingDec ? 'Submitting...' : 'Submit Declaration'}
                 </button>
               </form>
             </>

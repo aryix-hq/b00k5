@@ -226,6 +226,17 @@ class ESSProfileUpdateRequest(BaseModel):
     tax_regime: Optional[str] = None
 
 
+class BulkEmployeeInviteRequest(BaseModel):
+    invites: List[EmployeeInviteRequest] = Field(..., min_length=1, max_length=100)
+
+
+class RazorpayXConfigRequest(BaseModel):
+    key_id: str = Field(..., min_length=5, max_length=128)
+    key_secret: str = Field(..., min_length=5, max_length=256)
+    source_account_number: str = Field(..., min_length=6, max_length=64)
+    webhook_secret: Optional[str] = Field(None, min_length=5, max_length=256)
+
+
 class EmployeeTaxDeclarationBase(BaseModel):
     fiscal_year: str
     regime: str = "new_115bac"

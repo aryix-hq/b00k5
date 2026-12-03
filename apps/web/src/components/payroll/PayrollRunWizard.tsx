@@ -8,9 +8,11 @@ import {
   FileText,
   Lock,
   Play,
+  RefreshCw,
   Send,
   ShieldCheck,
   X,
+  Zap,
 } from 'lucide-react';
 import { fetchApi, fetchRawApi } from '@/lib/api';
 import { showToast } from '@/lib/toast';
@@ -104,6 +106,10 @@ export function PayrollRunWizard({
   const [drawerSlip, setDrawerSlip] = useState<WizardPayslip | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
+  const [showDisburseModal, setShowDisburseModal] = useState(false);
+  const [bankCoa, setBankCoa] = useState('1010');
+  const [payoutUtr, setPayoutUtr] = useState('');
+  const [disbDate, setDisbDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const now = new Date();
   const [newMonth, setNewMonth] = useState(now.getMonth() + 1);
@@ -231,13 +237,22 @@ export function PayrollRunWizard({
               </button>
             </div>
           ) : activeRun.status === 'draft' || activeRun.status === 'calculated' ? (
-            <button
-              disabled={!!busyAction}
-              onClick={() => runAction('Submit for Approval', `/api/v1/payroll/runs/${activeRun.id}/submit-approval`)}
-              className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" /> Submit for Approval
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={!!busyAction}
+                onClick={() => runAction('Recalculate', `/api/v1/payroll/runs/${activeRun.id}/calculate`)}
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
+              >
+                <RefreshCw className="h-4 w-4" /> Recalculate
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={() => runAction('Submit for Approval', `/api/v1/payroll/runs/${activeRun.id}/submit-approval`)}
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" /> Submit for Approval
+              </button>
+            </div>
           ) : activeRun.status === 'pending_approval' ? (
             <div className="flex items-center gap-2">
               <button
@@ -272,7 +287,14 @@ export function PayrollRunWizard({
               </button>
               <button
                 disabled={!!busyAction}
-                onClick={() => runAction('Mark Paid', `/api/v1/payroll/runs/${activeRun.id}/post-disbursement`)}
+                onClick={() => runAction('Disburse Payouts', `/api/v1/payroll/runs/${activeRun.id}/disburse-payouts`)}
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-sky-700 bg-sky-950/60 px-4 text-sm text-sky-200 hover:bg-sky-900/60 disabled:opacity-50"
+              >
+                <Zap className="h-4 w-4" /> Disburse via Adapter
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={() => setShowDisburseModal(true)}
                 className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4" /> Mark Salaries Paid
@@ -388,6 +410,7 @@ export function PayrollRunWizard({
                 <th className="px-4 py-3">LOP Days</th>
                 <th className="px-4 py-3">Bonus (₹)</th>
                 <th className="px-4 py-3">Reimb. (₹)</th>
+                <th className="px-4 py-3">F&amp;F</th>
                 <th className="px-4 py-3">Gross</th>
                 <th className="px-4 py-3">Deductions</th>
                 <th className="px-4 py-3">Net Pay</th>
@@ -453,6 +476,16 @@ export function PayrollRunWizard({
                           }
                         }}
                         className="min-h-11 w-24 rounded border border-slate-700 bg-slate-950 px-2 text-sm text-white disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <input
+                        aria-label={`Final settlement for ${slip.employee_name || slip.payslip_number}`}
+                        type="checkbox"
+                        disabled={!editable || busyAction === `slip-${slip.id}`}
+                        checked={Boolean(slip.is_final_settlement)}
+                        onChange={(e) => handleAdjustPayslip(slip, { is_final_settlement: e.target.checked })}
+                        className="h-4 w-4 rounded border-slate-700"
                       />
                     </td>
                     <td className="px-4 py-3 text-slate-200">{fmtINR(slip.gross_earnings)}</td>
@@ -521,6 +554,44 @@ export function PayrollRunWizard({
               <span className="text-sm font-medium text-emerald-200">Net Take-Home Pay</span>
               <span className="text-xl font-bold text-emerald-300">{fmtINR(drawerSlip.net_salary)}</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showDisburseModal && activeRun && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-950 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Log Salary Disbursement</h3>
+              <button aria-label="Close disbursement modal" onClick={() => setShowDisburseModal(false)} className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Bank Account COA Code</label>
+              <input value={bankCoa} onChange={(e) => setBankCoa(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Bank UTR / CMS Batch Reference</label>
+              <input placeholder="e.g. HDFC-CMS-20261203" value={payoutUtr} onChange={(e) => setPayoutUtr(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Disbursement Date</label>
+              <input type="date" value={disbDate} onChange={(e) => setDisbDate(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+            </div>
+            <button
+              disabled={!!busyAction}
+              onClick={async () => {
+                const params = new URLSearchParams({ bank_account_code: bankCoa || '1010' });
+                if (payoutUtr.trim()) params.set('payout_utr', payoutUtr.trim());
+                if (disbDate) params.set('disbursement_date', disbDate);
+                await runAction('Mark Paid', `/api/v1/payroll/runs/${activeRun.id}/post-disbursement?${params.toString()}`);
+                setShowDisburseModal(false);
+              }}
+              className="min-h-11 w-full rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              Post Disbursement &amp; Mark Paid
+            </button>
           </div>
         </div>
       )}

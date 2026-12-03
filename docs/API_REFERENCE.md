@@ -489,6 +489,10 @@ Executes the live 6-gate Disaster Recovery Drill verifying RTO SLA ($< 30\text{s
 | `POST` | `/api/v1/payroll/runs/{run_id}/approve` | Checker Approve Payroll Run |
 | `POST` | `/api/v1/payroll/runs/{run_id}/reject` | Checker Reject Payroll Run Back to Calculated |
 | `POST` | `/api/v1/payroll/employees/invite` | Invite Employee for Tokenized Self-Onboarding |
+| `POST` | `/api/v1/payroll/employees/bulk-invite` | Bulk Invite Employees via CSV/JSON |
+| `GET` | `/api/v1/payroll/integrations/razorpayx` | Check RazorpayX Payout Integration Status |
+| `POST` | `/api/v1/payroll/integrations/razorpayx` | Save Encrypted RazorpayX Payout Credentials |
+| `POST` | `/api/v1/payroll/runs/{run_id}/disburse-payouts` | Initiate Payouts via RazorpayX or Bank CMS Adapter |
 | `GET` | `/api/v1/payroll/onboarding/{token}` | Validate Employee Self-Onboarding Token |
 | `POST` | `/api/v1/payroll/onboarding/{token}/complete` | Complete Employee Self-Onboarding |
 | `GET` | `/api/v1/payroll/ess/me` | Employee Self-Service Profile & Declarations |

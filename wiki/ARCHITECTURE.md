@@ -246,6 +246,9 @@ flowchart TD
 - `POST /runs/{run_id}/approve`
 - `POST /runs/{run_id}/reject`
 - `POST /employees/invite`
+- `POST /employees/bulk-invite`
+- `GET /integrations/razorpayx`
+- `POST /runs/{run_id}/disburse-payouts`
 - `GET /onboarding/{token}`
 - `POST /onboarding/{token}/complete`
 - `GET /ess/me`

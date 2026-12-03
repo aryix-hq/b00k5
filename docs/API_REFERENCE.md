@@ -484,6 +484,21 @@ Executes the live 6-gate Disaster Recovery Drill verifying RTO SLA ($< 30\text{s
 | `POST` | `/api/v1/payroll/runs` | Initialize Payroll Run |
 | `GET` | `/api/v1/payroll/runs/{run_id}` | Get Payroll Run Detail |
 | `POST` | `/api/v1/payroll/runs/{run_id}/calculate` | Recalculate Payroll Run |
+| `PATCH` | `/api/v1/payroll/runs/{run_id}/payslips/{payslip_id}` | Inline Adjust LOP, Bonus, Reimbursement & F&F |
+| `POST` | `/api/v1/payroll/runs/{run_id}/submit-approval` | Maker Submit Payroll Run for Approval |
+| `POST` | `/api/v1/payroll/runs/{run_id}/approve` | Checker Approve Payroll Run |
+| `POST` | `/api/v1/payroll/runs/{run_id}/reject` | Checker Reject Payroll Run Back to Calculated |
+| `POST` | `/api/v1/payroll/employees/invite` | Invite Employee for Tokenized Self-Onboarding |
+| `POST` | `/api/v1/payroll/employees/bulk-invite` | Bulk Invite Employees via CSV/JSON |
+| `GET` | `/api/v1/payroll/integrations/razorpayx` | Check RazorpayX Payout Integration Status |
+| `POST` | `/api/v1/payroll/integrations/razorpayx` | Save Encrypted RazorpayX Payout Credentials |
+| `POST` | `/api/v1/payroll/runs/{run_id}/disburse-payouts` | Initiate Payouts via RazorpayX or Bank CMS Adapter |
+| `GET` | `/api/v1/payroll/onboarding/{token}` | Validate Employee Self-Onboarding Token |
+| `POST` | `/api/v1/payroll/onboarding/{token}/complete` | Complete Employee Self-Onboarding |
+| `GET` | `/api/v1/payroll/ess/me` | Employee Self-Service Profile & Declarations |
+| `PUT` | `/api/v1/payroll/ess/me` | Update Employee Self-Service Bank & Tax Regime |
+| `POST` | `/api/v1/payroll/ess/tax-declarations` | Submit Employee Chapter VI-A Tax Declaration |
+| `POST` | `/api/v1/payroll/webhooks/razorpayx` | HMAC-Verified RazorpayX Payout Status Webhook |
 | `GET` | `/api/v1/payroll/runs/{run_id}/export/bank-cms` | Export Payroll Bank Cms |
 | `GET` | `/api/v1/payroll/runs/{run_id}/export/epfo-ecr` | Export Epfo Ecr |
 | `GET` | `/api/v1/payroll/runs/{run_id}/export/esic` | Export Esic Return |

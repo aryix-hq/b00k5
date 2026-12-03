@@ -43,6 +43,8 @@ async def test_reconciled_contractor_payment_strike_off_blocked():
     mock_payment.accrual_journal_id = uuid.uuid4()
 
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.add_all = MagicMock()
 
     # Case 1: Payment status is directly 'reconciled'
     with patch.object(PayrollService, "get_contractor_payment", return_value=mock_payment):
@@ -93,6 +95,8 @@ async def test_reconciled_expense_strike_off_blocked():
     mock_expense.journal_entry_number = "JV-EXP-001"
 
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.add_all = MagicMock()
     mock_exec_res = MagicMock()
     mock_exec_res.scalars.return_value.first.return_value = mock_expense
     mock_session.execute.return_value = mock_exec_res
@@ -131,6 +135,8 @@ async def test_paid_invoice_strike_off_blocked():
     mock_inv.status = "paid"
 
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.add_all = MagicMock()
     mock_exec_res = MagicMock()
     mock_exec_res.scalar_one_or_none.return_value = mock_inv
     mock_session.execute.return_value = mock_exec_res
@@ -169,6 +175,8 @@ async def test_prior_period_invoice_reversal_dates_today():
     mock_inv.grand_total = Decimal("11800.00")
 
     mock_session = AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.add_all = MagicMock()
     mock_exec_inv = MagicMock()
     mock_exec_inv.scalar_one_or_none.return_value = mock_inv
 

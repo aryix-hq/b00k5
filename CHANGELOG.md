@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - 2026-12-02
 
+### FEAT-003: RazorpayX-Grade Payroll UX, ESS, Maker-Checker & Strict IAM
+- **Backend & IAM**:
+  - Enforced strict Maker-Checker workflow (`pending_approval`, `approve`, `reject`) separating `finance_manager` (Maker) from `owner`/`super_admin` (Checker) in `apps/api/app/api/v1/payroll.py` and `apps/api/app/core/iam.py`.
+  - Fixed `employee` self-only RBAC/IDOR guard in `apps/api/app/api/deps.py` and `GET /api/v1/payroll/payslips/{payslip_id}`.
+  - Added inline LOP/Bonus/Reimbursement/F&F adjustment (`PATCH /runs/{run_id}/payslips/{payslip_id}`), tokenized employee self-onboarding (`/employees/invite`, `/onboarding/{token}`, `/onboarding/{token}/complete`), ESS endpoints (`/ess/me`, `/ess/tax-declarations`), Alembic migration `0003_payroll_ux_ess_maker_checker.py`, and pluggable `PayoutAdapter` (`BankCMSAdapter` + `RazorpayXPayoutAdapter` with HMAC-SHA256 webhook `/webhooks/razorpayx`).
+- **Frontend UX**:
+  - Decomposed 2,819-line `apps/web/src/app/payroll/page.tsx` into `PayrollRunWizard.tsx`, `PeopleDirectory.tsx`, and `StatutoryExportsPanel.tsx`, plus mobile-first `/payroll/me` and `/onboarding/employee/[token]`.
+  - Added context-aware Next Action hero card, pre-flight bank/PAN readiness guardrails, inline LOP/bonus/reimbursement grid, slide-over payslip breakdown drawer, and guided zero-state onboarding.
+
 ### Security, Compliance, Scalability & UI/UX (`DEF-026` / `PLAN-010` Batches 1–4)
 - **RLS & Full Integration Suite Alignment**:
   - Fixed `FiscalYear.label` lookup in `run_year_end_close` (`apps/api/app/api/v1/ledger.py`) and added `get_indian_fiscal_year` / `get_fy_date_range` aliases in `apps/api/app/core/fiscal_year.py`.

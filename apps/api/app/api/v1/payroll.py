@@ -1,21 +1,25 @@
 from typing import List, Optional, Any, Dict
+import secrets
 import uuid
 from decimal import Decimal
-from datetime import date, datetime
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
+from datetime import date, datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response, Request, Header
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, text
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_db, get_current_user, get_current_tenant
-from app.models.tenant import User, Tenant, TenantUser
+from app.models.tenant import User, Tenant, TenantUser, TenantInvitation
 from app.models.payroll import Employee, SalaryStructure, PayrollRun, Payslip, EmployeeTaxDeclaration, Contractor, ContractorPayment
 from app.models.ledger import JournalEntry
 from app.schemas.payroll import (
     EmployeeCreate, EmployeeUpdate, EmployeeResponse,
     SalaryStructureCreate, SalaryStructureResponse,
     PayrollRunCreate, PayrollRunResponse, PayrollRunDetailResponse,
-    PayslipResponse,
+    PayslipResponse, PayslipAdjustmentRequest, PayrollRejectRequest,
+    EmployeeInviteRequest, EmployeeOnboardingCompleteRequest, ESSProfileUpdateRequest,
+    BulkEmployeeInviteRequest, RazorpayXConfigRequest,
+    EmployeeTaxDeclarationBase,
     EmployeeTaxDeclarationCreate, EmployeeTaxDeclarationResponse,
     Form16Response,
     ContractorCreate, ContractorUpdate, ContractorResponse,
@@ -24,7 +28,9 @@ from app.schemas.payroll import (
     Form16AResponse, QuickContractorPaymentRequest
 )
 from app.services.payroll_service import PayrollService
-from app.core.iam import require_owner, require_ca_or_owner, IAMContext
+from app.services.payout_adapter import RazorpayXPayoutAdapter, BankCMSAdapter, PayoutRecipient
+from app.core.iam import require_owner, require_ca_or_owner, require_payroll_maker, require_any_employee, set_postgres_session_context, IAMContext
+from app.core.security import get_password_hash, decrypt_secret, encrypt_secret
 from app.core.fiscal_year import get_or_create_fiscal_year
 
 router = APIRouter()
@@ -289,7 +295,7 @@ async def list_payroll_runs(
 @router.post("/runs", response_model=PayrollRunResponse, status_code=status.HTTP_201_CREATED)
 async def initialize_payroll_run(
     payload: PayrollRunCreate,
-    ctx: IAMContext = Depends(require_owner),
+    ctx: IAMContext = Depends(require_payroll_maker),
     db: AsyncSession = Depends(get_db)
 ):
     """Initialize a new monthly payroll run batch."""
@@ -357,7 +363,7 @@ async def get_payroll_run_detail(
 @router.post("/runs/{run_id}/calculate", response_model=PayrollRunDetailResponse)
 async def recalculate_payroll_run(
     run_id: uuid.UUID,
-    ctx: IAMContext = Depends(require_owner),
+    ctx: IAMContext = Depends(require_payroll_maker),
     db: AsyncSession = Depends(get_db)
 ):
     """Recalculate attendance, gross earnings, withholdings, and net salary for a draft payroll run."""
@@ -521,10 +527,10 @@ async def list_payslips_for_run(
 @router.get("/payslips/{payslip_id}", response_model=PayslipResponse)
 async def get_payslip(
     payslip_id: uuid.UUID,
-    ctx: IAMContext = Depends(require_ca_or_owner),
+    ctx: IAMContext = Depends(require_any_employee),
     db: AsyncSession = Depends(get_db)
 ):
-    """Retrieve individual payslip details."""
+    """Retrieve individual payslip details (employees can only view their own payslip)."""
     stmt = select(Payslip).options(
         selectinload(Payslip.employee),
         selectinload(Payslip.payroll_run)
@@ -537,6 +543,10 @@ async def get_payslip(
     payslip = (await db.execute(stmt)).scalar_one_or_none()
     if not payslip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payslip not found.")
+    if ctx.role == "employee":
+        emp_email = (payslip.employee.email or "").lower() if payslip.employee else ""
+        if emp_email != (ctx.user.email or "").lower():
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Employees can only view their own payslips.")
     item = PayslipResponse.model_validate(payslip)
     if payslip.employee:
         item.employee_name = f"{payslip.employee.first_name} {payslip.employee.last_name}"
@@ -1061,3 +1071,577 @@ async def export_contractor_bank_cms(
 
 
 
+
+
+# ============================================================================
+# 6. FEAT-003: INLINE LOP/BONUS, MAKER-CHECKER, ESS, ONBOARDING & WEBHOOKS
+# ============================================================================
+
+@router.patch("/runs/{run_id}/payslips/{payslip_id}", response_model=PayslipResponse, dependencies=[Depends(require_payroll_maker)])
+async def adjust_payslip_inputs(
+    run_id: uuid.UUID,
+    payslip_id: uuid.UUID,
+    payload: PayslipAdjustmentRequest,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Maker endpoint: adjust LOP days, bonus, reimbursement, or F&F flag and recalculate."""
+    run = (await db.execute(
+        select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status not in ("draft", "calculated"):
+        raise HTTPException(status_code=400, detail=f"Cannot edit payslips when run status is '{run.status}'.")
+
+    slip = (await db.execute(
+        select(Payslip).options(selectinload(Payslip.employee).selectinload(Employee.salary_structures))
+        .where(and_(Payslip.id == payslip_id, Payslip.payroll_run_id == run_id, Payslip.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not slip or not slip.employee:
+        raise HTTPException(status_code=404, detail="Payslip not found.")
+
+    structure = slip.employee.active_salary_structure
+    if not structure:
+        raise HTTPException(status_code=400, detail="Employee has no active salary structure.")
+
+    lop = payload.loss_of_pay_days if payload.loss_of_pay_days is not None else Decimal(str(slip.loss_of_pay_days or 0))
+    total_days = int(slip.total_days or 30)
+    if lop > Decimal(str(total_days)):
+        raise HTTPException(status_code=400, detail="LOP days cannot exceed total days in month.")
+    paid_days = Decimal(str(total_days)) - lop
+    bonus = payload.bonus_or_arrears if payload.bonus_or_arrears is not None else Decimal(str(slip.bonus_or_arrears or 0))
+    reimb = payload.reimbursement_amount if payload.reimbursement_amount is not None else Decimal(str(getattr(slip, "reimbursement_amount", 0) or 0))
+    is_fnf = payload.is_final_settlement if payload.is_final_settlement is not None else bool(getattr(slip, "is_final_settlement", False))
+
+    tax_dec = (await db.execute(
+        select(EmployeeTaxDeclaration).where(
+            and_(
+                EmployeeTaxDeclaration.employee_id == slip.employee_id,
+                EmployeeTaxDeclaration.tenant_id == ctx.tenant.id,
+                EmployeeTaxDeclaration.fiscal_year == run.fiscal_year,
+            )
+        ).order_by(EmployeeTaxDeclaration.created_at.desc())
+    )).scalars().first()
+
+    calc = PayrollService.calculate_employee_payslip(
+        employee=slip.employee,
+        structure=structure,
+        total_days=total_days,
+        paid_days=paid_days,
+        loss_of_pay_days=lop,
+        month=run.month,
+        year=run.year,
+        tax_declaration=tax_dec,
+        bonus_or_arrears=bonus,
+        reimbursement_amount=reimb,
+        is_final_settlement=is_fnf,
+    )
+    for k, v in calc.items():
+        if hasattr(slip, k):
+            setattr(slip, k, v)
+    await db.flush()
+
+    all_slips = (await db.execute(select(Payslip).where(Payslip.payroll_run_id == run_id))).scalars().all()
+    run.total_employees = len(all_slips)
+    run.total_gross_pay = sum(s.gross_earnings for s in all_slips)
+    run.total_deductions = sum(s.total_deductions for s in all_slips)
+    run.total_net_pay = sum(s.net_salary for s in all_slips)
+    run.total_employer_pf = sum(s.employer_pf + s.employer_eps + s.employer_edli for s in all_slips)
+    run.total_employer_esi = sum(s.employer_esi for s in all_slips)
+    run.total_tds_192 = sum(s.tds_deducted for s in all_slips)
+    run.total_pt = sum(s.professional_tax for s in all_slips)
+    await db.commit()
+    await db.refresh(slip)
+
+    resp = PayslipResponse.model_validate(slip)
+    resp.employee_name = f"{slip.employee.first_name} {slip.employee.last_name}"
+    resp.employee_code = slip.employee.employee_code
+    resp.fiscal_year = run.fiscal_year
+    resp.month = run.month
+    resp.year = run.year
+    return resp
+
+
+@router.post("/runs/{run_id}/submit-approval", response_model=PayrollRunResponse, dependencies=[Depends(require_payroll_maker)])
+async def submit_payroll_for_approval(
+    run_id: uuid.UUID,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Maker submits a calculated payroll run to Owner/Director for approval."""
+    run = (await db.execute(
+        select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status not in ("calculated", "draft"):
+        raise HTTPException(status_code=400, detail=f"Only draft/calculated runs can be submitted (current: '{run.status}').")
+    run.status = "pending_approval"
+    run.approval_submitted_by = ctx.user.id
+    run.approval_submitted_at = datetime.now(timezone.utc)
+    run.rejection_reason = None
+    await db.commit()
+    await db.refresh(run)
+    return run
+
+
+@router.post("/runs/{run_id}/approve", response_model=PayrollRunResponse, dependencies=[Depends(require_owner)])
+async def approve_payroll_run(
+    run_id: uuid.UUID,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Checker (Owner/Director) approves a pending payroll run."""
+    run = (await db.execute(
+        select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status not in ("pending_approval", "calculated"):
+        raise HTTPException(status_code=400, detail=f"Cannot approve run in status '{run.status}'.")
+    run.status = "approved"
+    run.approved_by = ctx.user.id
+    run.approved_at = datetime.now(timezone.utc)
+    run.rejection_reason = None
+    await db.commit()
+    await db.refresh(run)
+    return run
+
+
+@router.post("/runs/{run_id}/reject", response_model=PayrollRunResponse, dependencies=[Depends(require_owner)])
+async def reject_payroll_run(
+    run_id: uuid.UUID,
+    payload: PayrollRejectRequest,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Checker (Owner/Director) rejects a pending payroll run back to 'calculated' with a reason."""
+    run = (await db.execute(
+        select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status != "pending_approval":
+        raise HTTPException(status_code=400, detail="Only runs in 'pending_approval' can be rejected.")
+    run.status = "calculated"
+    run.rejection_reason = payload.reason
+    await db.commit()
+    await db.refresh(run)
+    return run
+
+
+@router.post("/employees/invite", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_payroll_maker)])
+async def invite_employee_self_onboarding(
+    payload: EmployeeInviteRequest,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Creates a single-use, 7-day onboarding invitation token for an employee."""
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    inv = TenantInvitation(
+        tenant_id=ctx.tenant.id,
+        email=payload.email.strip().lower(),
+        role="employee",
+        token=token,
+        invited_by=ctx.user.id,
+        expires_at=expires_at,
+        is_accepted=False,
+    )
+    db.add(inv)
+    # Store onboarding defaults in tenant statutory_profile metadata keyed by token hash
+    profile = dict(ctx.tenant.statutory_profile or {})
+    pending = dict(profile.get("pending_employee_invites", {}))
+    pending[token[:16]] = {
+        "first_name": payload.first_name or "",
+        "last_name": payload.last_name or "",
+        "designation": payload.designation,
+        "department": payload.department,
+        "annual_ctc": str(payload.annual_ctc),
+        "employment_type": payload.employment_type,
+    }
+    profile["pending_employee_invites"] = pending
+    ctx.tenant.statutory_profile = profile
+    await db.commit()
+    return {
+        "invitation_id": str(inv.id),
+        "email": inv.email,
+        "token": token,
+        "onboarding_path": f"/onboarding/employee/{token}",
+        "expires_at": expires_at.isoformat(),
+    }
+
+
+@router.get("/onboarding/{token}")
+async def get_employee_onboarding_invite(token: str, db: AsyncSession = Depends(get_db)):
+    """Public token-gated endpoint: validates an employee self-onboarding token."""
+    inv = (await db.execute(select(TenantInvitation).where(TenantInvitation.token == token))).scalar_one_or_none()
+    if not inv or inv.is_accepted:
+        raise HTTPException(status_code=404, detail="Invitation not found or already used.")
+    if inv.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Invitation token has expired.")
+
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == inv.tenant_id))).scalar_one_or_none()
+    meta = ((tenant.statutory_profile or {}).get("pending_employee_invites") or {}).get(token[:16], {}) if tenant else {}
+    return {
+        "email": inv.email,
+        "company_name": tenant.legal_name if tenant else "",
+        "first_name": meta.get("first_name", ""),
+        "last_name": meta.get("last_name", ""),
+        "designation": meta.get("designation", "Associate"),
+        "expires_at": inv.expires_at.isoformat(),
+    }
+
+
+@router.post("/onboarding/{token}/complete", status_code=status.HTTP_201_CREATED)
+async def complete_employee_onboarding(
+    token: str,
+    payload: EmployeeOnboardingCompleteRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """Public token-gated endpoint: completes employee self-onboarding & creates Employee + ESS User."""
+    inv = (await db.execute(select(TenantInvitation).where(TenantInvitation.token == token))).scalar_one_or_none()
+    if not inv or inv.is_accepted:
+        raise HTTPException(status_code=404, detail="Invitation not found or already used.")
+    if inv.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Invitation token has expired.")
+
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == inv.tenant_id))).scalar_one_or_none()
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Target organization not found.")
+
+    user = (await db.execute(select(User).where(User.email == inv.email.lower()))).scalar_one_or_none()
+    if not user:
+        if not payload.password:
+            raise HTTPException(status_code=400, detail="Password (min 8 chars) is required for new user onboarding.")
+        user = User(
+            email=inv.email.lower(),
+            password_hash=get_password_hash(payload.password),
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+            phone=payload.phone,
+            is_active=True,
+            is_super_admin=False,
+        )
+        db.add(user)
+        await db.flush()
+
+    await set_postgres_session_context(db, tenant.id, user.id, "employee")
+
+    existing_tu = (await db.execute(
+        select(TenantUser).where(and_(TenantUser.tenant_id == tenant.id, TenantUser.user_id == user.id))
+    )).scalar_one_or_none()
+    if not existing_tu:
+        db.add(TenantUser(tenant_id=tenant.id, user_id=user.id, role="employee", is_primary=True, is_active=True))
+
+    meta = ((tenant.statutory_profile or {}).get("pending_employee_invites") or {}).get(token[:16], {})
+    emp_code = f"EMP-{uuid.uuid4().hex[:6].upper()}"
+    emp = Employee(
+        tenant_id=tenant.id,
+        employee_code=emp_code,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        email=inv.email.lower(),
+        phone=payload.phone,
+        date_of_birth=payload.date_of_birth,
+        date_of_joining=date.today(),
+        designation=meta.get("designation", "Associate"),
+        department=meta.get("department"),
+        pan_number=payload.pan_number.upper(),
+        bank_name=payload.bank_name,
+        bank_account_number=payload.bank_account_number,
+        bank_ifsc_code=payload.bank_ifsc_code.upper(),
+        tax_regime=payload.tax_regime,
+        pt_state=payload.pt_state,
+        status="active",
+    )
+    db.add(emp)
+    await db.flush()
+
+    annual_ctc = Decimal(str(meta.get("annual_ctc", "600000.00")))
+    monthly_gross = (annual_ctc / Decimal("12")).quantize(Decimal("0.01"))
+    monthly_basic = (monthly_gross * Decimal("0.50")).quantize(Decimal("0.01"))
+    monthly_hra = (monthly_gross * Decimal("0.20")).quantize(Decimal("0.01"))
+    monthly_spec = monthly_gross - monthly_basic - monthly_hra
+    db.add(SalaryStructure(
+        tenant_id=tenant.id,
+        employee_id=emp.id,
+        effective_from=date.today(),
+        annual_ctc=annual_ctc,
+        monthly_basic=monthly_basic,
+        monthly_hra=monthly_hra,
+        monthly_special_allowance=monthly_spec,
+        is_active=True,
+    ))
+
+    inv.is_accepted = True
+    await db.commit()
+    return {"status": "onboarded", "employee_id": str(emp.id), "employee_code": emp_code, "email": emp.email}
+
+
+@router.get("/ess/me")
+async def get_ess_profile(
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """ESS endpoint: returns the authenticated employee's profile, salary structure, and tax declarations."""
+    emp = (await db.execute(
+        select(Employee).options(
+            selectinload(Employee.salary_structures),
+            selectinload(Employee.tax_declarations),
+        ).where(and_(Employee.email == ctx.user.email.lower(), Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="No employee profile linked to your email in this organization.")
+    return {
+        "employee": EmployeeResponse.model_validate(emp),
+        "tax_declarations": [EmployeeTaxDeclarationResponse.model_validate(d) for d in emp.tax_declarations],
+    }
+
+
+@router.put("/ess/me", response_model=EmployeeResponse, dependencies=[Depends(require_any_employee)])
+async def update_ess_profile(
+    payload: ESSProfileUpdateRequest,
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """ESS endpoint: employee updates own phone, bank details, or tax regime."""
+    emp = (await db.execute(
+        select(Employee).options(selectinload(Employee.salary_structures))
+        .where(and_(Employee.email == ctx.user.email.lower(), Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="No employee profile linked to your email.")
+    for field in ("phone", "bank_name", "bank_account_number", "bank_ifsc_code", "tax_regime"):
+        val = getattr(payload, field)
+        if val is not None:
+            setattr(emp, field, val.upper() if field == "bank_ifsc_code" else val)
+    await db.commit()
+    await db.refresh(emp)
+    return emp
+
+
+@router.post("/ess/tax-declarations", response_model=EmployeeTaxDeclarationResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_employee)])
+async def submit_ess_tax_declaration(
+    payload: EmployeeTaxDeclarationBase,
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """ESS endpoint: employee submits their own Chapter VI-A tax declaration."""
+    emp = (await db.execute(
+        select(Employee).where(and_(Employee.email == ctx.user.email.lower(), Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="No employee profile linked to your email.")
+    total_80c = min(
+        payload.sec_80c_lic + payload.sec_80c_ppf + payload.sec_80c_elss + payload.sec_80c_home_loan_principal + payload.sec_80c_tuition_fees,
+        Decimal("150000.00"),
+    )
+    dec = EmployeeTaxDeclaration(
+        tenant_id=ctx.tenant.id,
+        employee_id=emp.id,
+        fiscal_year=payload.fiscal_year,
+        regime=payload.regime,
+        sec_80c_lic=payload.sec_80c_lic,
+        sec_80c_ppf=payload.sec_80c_ppf,
+        sec_80c_elss=payload.sec_80c_elss,
+        sec_80c_home_loan_principal=payload.sec_80c_home_loan_principal,
+        sec_80c_tuition_fees=payload.sec_80c_tuition_fees,
+        sec_80c_total_claimed=total_80c,
+        sec_80c_total_verified=Decimal("0.00"),
+        sec_80d_self_family=payload.sec_80d_self_family,
+        sec_80d_parents=payload.sec_80d_parents,
+        sec_24b_home_loan_interest=payload.sec_24b_home_loan_interest,
+        lender_pan=payload.lender_pan,
+        annual_rent_paid=payload.annual_rent_paid,
+        landlord_pan=payload.landlord_pan,
+        rental_address=payload.rental_address,
+        is_metro_city=payload.is_metro_city,
+        verification_status="submitted",
+    )
+    db.add(dec)
+    await db.commit()
+    await db.refresh(dec)
+    return dec
+
+
+@router.post("/webhooks/razorpayx")
+async def razorpayx_payout_webhook(
+    request: Request,
+    x_razorpay_signature: Optional[str] = Header(None, alias="X-Razorpay-Signature"),
+    db: AsyncSession = Depends(get_db)
+):
+    """HMAC-SHA256 verified webhook updating Payslip payout status and UTR."""
+    raw_body = await request.body()
+    if not x_razorpay_signature:
+        raise HTTPException(status_code=401, detail="Missing X-Razorpay-Signature header.")
+
+    import json
+    try:
+        event = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
+
+    payout_entity = ((event.get("payload") or {}).get("payout") or {}).get("entity") or {}
+    ref_id = payout_entity.get("reference_id")
+    if not ref_id:
+        return {"status": "ignored", "reason": "No reference_id"}
+
+    try:
+        payslip_uuid = uuid.UUID(str(ref_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid payslip reference_id")
+
+    slip = (await db.execute(select(Payslip).where(Payslip.id == payslip_uuid))).scalar_one_or_none()
+    if not slip:
+        raise HTTPException(status_code=404, detail="Referenced payslip not found.")
+
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == slip.tenant_id))).scalar_one_or_none()
+    enc_secret = ((tenant.statutory_profile or {}).get("razorpayx_webhook_secret_enc")) if tenant else None
+    if not enc_secret:
+        raise HTTPException(status_code=403, detail="RazorpayX webhook secret not configured for tenant.")
+    webhook_secret = decrypt_secret(enc_secret)
+
+    if not RazorpayXPayoutAdapter.verify_webhook_signature(raw_body, x_razorpay_signature, webhook_secret):
+        raise HTTPException(status_code=403, detail="Invalid RazorpayX webhook signature.")
+
+    await set_postgres_session_context(db, slip.tenant_id, slip.tenant_id, "owner")
+    ev_name = event.get("event", "")
+    if ev_name == "payout.processed":
+        slip.payout_status = "paid"
+        slip.payout_utr = payout_entity.get("utr") or slip.payout_utr
+        slip.payout_date = date.today()
+    elif ev_name in ("payout.failed", "payout.rejected", "payout.reversed"):
+        slip.payout_status = "failed"
+    await db.commit()
+    return {"status": "ok", "payslip_id": str(slip.id), "payout_status": slip.payout_status}
+
+
+@router.post("/employees/bulk-invite", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_payroll_maker)])
+async def bulk_invite_employees(
+    payload: BulkEmployeeInviteRequest,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Creates single-use 7-day onboarding tokens for a batch of employees."""
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    profile = dict(ctx.tenant.statutory_profile or {})
+    pending = dict(profile.get("pending_employee_invites", {}))
+    created_invites = []
+    for item in payload.invites:
+        token = secrets.token_urlsafe(32)
+        inv = TenantInvitation(
+            tenant_id=ctx.tenant.id,
+            email=item.email.strip().lower(),
+            role="employee",
+            token=token,
+            invited_by=ctx.user.id,
+            expires_at=expires_at,
+            is_accepted=False,
+        )
+        db.add(inv)
+        pending[token[:16]] = {
+            "first_name": item.first_name or "",
+            "last_name": item.last_name or "",
+            "designation": item.designation,
+            "department": item.department,
+            "annual_ctc": str(item.annual_ctc),
+            "employment_type": item.employment_type,
+        }
+        created_invites.append({
+            "email": inv.email,
+            "token": token,
+            "onboarding_path": f"/onboarding/employee/{token}",
+        })
+    profile["pending_employee_invites"] = pending
+    ctx.tenant.statutory_profile = profile
+    await db.commit()
+    return {"count": len(created_invites), "invites": created_invites}
+
+
+@router.get("/integrations/razorpayx", dependencies=[Depends(require_payroll_maker)])
+async def get_razorpayx_integration_status(ctx: IAMContext = Depends(require_payroll_maker)):
+    """Returns whether RazorpayX Payouts is configured for this tenant (never exposes secrets)."""
+    profile = ctx.tenant.statutory_profile or {}
+    return {
+        "configured": bool(profile.get("razorpayx_key_id_enc") and profile.get("razorpayx_key_secret_enc") and profile.get("razorpayx_account_number")),
+        "source_account_number": profile.get("razorpayx_account_number") or "",
+        "webhook_configured": bool(profile.get("razorpayx_webhook_secret_enc")),
+    }
+
+
+@router.post("/integrations/razorpayx", dependencies=[Depends(require_owner)])
+async def configure_razorpayx_integration(
+    payload: RazorpayXConfigRequest,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Owner-only: stores encrypted RazorpayX API credentials in tenant statutory_profile."""
+    profile = dict(ctx.tenant.statutory_profile or {})
+    profile["razorpayx_key_id_enc"] = encrypt_secret(payload.key_id.strip())
+    profile["razorpayx_key_secret_enc"] = encrypt_secret(payload.key_secret.strip())
+    profile["razorpayx_account_number"] = payload.source_account_number.strip()
+    if payload.webhook_secret:
+        profile["razorpayx_webhook_secret_enc"] = encrypt_secret(payload.webhook_secret.strip())
+    ctx.tenant.statutory_profile = profile
+    await db.commit()
+    return {"status": "configured", "source_account_number": profile["razorpayx_account_number"]}
+
+
+@router.post("/runs/{run_id}/disburse-payouts", dependencies=[Depends(require_owner)])
+async def disburse_payroll_via_adapter(
+    run_id: uuid.UUID,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Checker (Owner): initiates salary payouts via RazorpayX (if configured) or BankCMSAdapter."""
+    run = (await db.execute(
+        select(PayrollRun).options(selectinload(PayrollRun.payslips).selectinload(Payslip.employee))
+        .where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=404, detail="Payroll run not found.")
+    if run.status not in ("locked", "approved", "disbursed"):
+        raise HTTPException(status_code=400, detail=f"Run must be approved/locked before disbursal (current: '{run.status}').")
+
+    recipients = [
+        PayoutRecipient(
+            payslip_id=s.id,
+            employee_id=s.employee_id,
+            name=f"{s.employee.first_name} {s.employee.last_name}".strip() if s.employee else s.payslip_number,
+            email=s.employee.email if s.employee else "",
+            account_number=s.employee.bank_account_number if s.employee else "",
+            ifsc_code=s.employee.bank_ifsc_code if s.employee else "",
+            net_amount=Decimal(str(s.net_salary or 0)),
+        )
+        for s in run.payslips
+        if s.payout_status != "paid" and Decimal(str(s.net_salary or 0)) > 0
+    ]
+
+    profile = ctx.tenant.statutory_profile or {}
+    if profile.get("razorpayx_key_id_enc") and profile.get("razorpayx_key_secret_enc") and profile.get("razorpayx_account_number"):
+        adapter = RazorpayXPayoutAdapter(
+            key_id=decrypt_secret(profile["razorpayx_key_id_enc"]),
+            key_secret=decrypt_secret(profile["razorpayx_key_secret_enc"]),
+            source_account_number=profile["razorpayx_account_number"],
+        )
+        adapter_name = "razorpayx"
+    else:
+        adapter = BankCMSAdapter()
+        adapter_name = "bank_cms"
+
+    results = await adapter.initiate_payouts(ctx.tenant.id, run.id, recipients)
+    slip_map = {s.id: s for s in run.payslips}
+    for res in results:
+        s = slip_map.get(res.payslip_id)
+        if s and res.status in ("queued", "processed", "payout_link_issued"):
+            s.payout_status = "processing" if res.status == "queued" else res.status
+            if res.utr:
+                s.payout_utr = res.utr
+    await db.commit()
+    return {
+        "adapter": adapter_name,
+        "count": len(results),
+        "results": [{"payslip_id": str(r.payslip_id), "status": r.status, "provider_ref": r.provider_ref, "error": r.error} for r in results],
+    }

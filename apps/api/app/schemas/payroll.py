@@ -120,6 +120,8 @@ class PayslipResponse(BaseModel):
     tds_deducted: Decimal
     lwf_deducted: Decimal
     other_deductions: Decimal
+    reimbursement_amount: Decimal = Decimal("0.00")
+    is_final_settlement: bool = False
     total_deductions: Decimal
     net_salary: Decimal
 
@@ -167,6 +169,9 @@ class PayrollRunResponse(BaseModel):
     total_pt: Decimal
     accrual_journal_id: Optional[uuid.UUID] = None
     disbursement_journal_id: Optional[uuid.UUID] = None
+    approval_submitted_at: Optional[datetime] = None
+    approved_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
     sealed_at: Optional[datetime] = None
     sha256_audit_hash: Optional[str] = None
     created_at: datetime
@@ -176,6 +181,60 @@ class PayrollRunResponse(BaseModel):
 
 class PayrollRunDetailResponse(PayrollRunResponse):
     payslips: List[PayslipResponse] = []
+
+
+class PayslipAdjustmentRequest(BaseModel):
+    loss_of_pay_days: Optional[Decimal] = Field(None, ge=0, le=31)
+    bonus_or_arrears: Optional[Decimal] = Field(None, ge=0)
+    reimbursement_amount: Optional[Decimal] = Field(None, ge=0)
+    is_final_settlement: Optional[bool] = None
+
+
+class PayrollRejectRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class EmployeeInviteRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    designation: str = "Associate"
+    department: Optional[str] = None
+    annual_ctc: Decimal = Field(default=Decimal("600000.00"), gt=0)
+    employment_type: str = "full_time"
+
+
+class EmployeeOnboardingCompleteRequest(BaseModel):
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+    phone: Optional[str] = None
+    date_of_birth: date = date(1995, 1, 1)
+    pan_number: str = Field(..., min_length=10, max_length=10)
+    bank_name: str = Field(..., min_length=2, max_length=100)
+    bank_account_number: str = Field(..., min_length=6, max_length=34)
+    bank_ifsc_code: str = Field(..., min_length=11, max_length=11)
+    tax_regime: str = "new_115bac"
+    pt_state: str = "Karnataka"
+    password: Optional[str] = Field(None, min_length=8)
+
+
+class ESSProfileUpdateRequest(BaseModel):
+    phone: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_number: Optional[str] = None
+    bank_ifsc_code: Optional[str] = None
+    tax_regime: Optional[str] = None
+
+
+class BulkEmployeeInviteRequest(BaseModel):
+    invites: List[EmployeeInviteRequest] = Field(..., min_length=1, max_length=100)
+
+
+class RazorpayXConfigRequest(BaseModel):
+    key_id: str = Field(..., min_length=5, max_length=128)
+    key_secret: str = Field(..., min_length=5, max_length=256)
+    source_account_number: str = Field(..., min_length=6, max_length=64)
+    webhook_secret: Optional[str] = Field(None, min_length=5, max_length=256)
 
 
 class EmployeeTaxDeclarationBase(BaseModel):

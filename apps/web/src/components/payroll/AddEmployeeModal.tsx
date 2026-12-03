@@ -171,7 +171,7 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs text-slate-400">PAN Number (10 chars)</label>
-                <input required maxLength={10} minLength={10} placeholder="ABCDE1234F" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm font-mono text-white" />
+                <input required maxLength={10} minLength={10} placeholder="10-character PAN" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm font-mono text-white" />
               </div>
               <div>
                 <label className="mb-1 block text-xs text-slate-400">Income Tax Regime (Sec 192)</label>

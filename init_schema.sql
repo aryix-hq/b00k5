@@ -1419,7 +1419,7 @@ BEGIN
         CREATE TYPE tax_regime_enum AS ENUM ('new_115bac', 'old_regime');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payroll_status_enum') THEN
-        CREATE TYPE payroll_status_enum AS ENUM ('draft', 'calculated', 'approved', 'locked', 'disbursed', 'sealed');
+        CREATE TYPE payroll_status_enum AS ENUM ('draft', 'calculated', 'pending_approval', 'approved', 'locked', 'disbursed', 'sealed');
     END IF;
 END$$;
 
@@ -1514,6 +1514,11 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
     total_pt NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
     accrual_journal_id UUID REFERENCES journal_entries(id) ON DELETE SET NULL,
     disbursement_journal_id UUID REFERENCES journal_entries(id) ON DELETE SET NULL,
+    approval_submitted_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    approval_submitted_at TIMESTAMPTZ,
+    approved_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    approved_at TIMESTAMPTZ,
+    rejection_reason TEXT,
     sealed_at TIMESTAMPTZ,
     sealed_by UUID REFERENCES users(id),
     sha256_audit_hash VARCHAR(64),
@@ -1551,6 +1556,8 @@ CREATE TABLE IF NOT EXISTS payslips (
     tds_deducted NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
     lwf_deducted NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
     other_deductions NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+    reimbursement_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+    is_final_settlement BOOLEAN NOT NULL DEFAULT FALSE,
     total_deductions NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
     net_salary NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
     employer_pf NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
@@ -1660,6 +1667,11 @@ CREATE TABLE IF NOT EXISTS contractor_payments (
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     accrual_journal_id UUID REFERENCES journal_entries(id) ON DELETE SET NULL,
     disbursement_journal_id UUID REFERENCES journal_entries(id) ON DELETE SET NULL,
+    approval_submitted_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    approval_submitted_at TIMESTAMPTZ,
+    approved_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    approved_at TIMESTAMPTZ,
+    rejection_reason TEXT,
     payout_utr VARCHAR(64),
     payout_date DATE,
     cancellation_reason TEXT,

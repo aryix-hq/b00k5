@@ -151,7 +151,10 @@ class PayrollService:
         loss_of_pay_days: Decimal = Decimal("0.00"),
         month: int = 4,
         year: int = 2026,
-        tax_declaration: Optional[EmployeeTaxDeclaration] = None
+        tax_declaration: Optional[EmployeeTaxDeclaration] = None,
+        bonus_or_arrears: Decimal = Decimal("0.00"),
+        reimbursement_amount: Decimal = Decimal("0.00"),
+        is_final_settlement: bool = False
     ) -> Dict[str, Decimal]:
         """
         Calculates itemized payslip components with proration, EPF, ESI, PT, and Section 192 TDS.
@@ -173,7 +176,9 @@ class PayrollService:
         med_earned = round_curr(m_med * proration)
         special_allowance_earned = round_curr(m_spec * proration)
 
-        gross_earnings = basic_earned + hra_earned + da_earned + conveyance_earned + med_earned + special_allowance_earned
+        bonus_val = round_curr(Decimal(str(bonus_or_arrears or "0.00")))
+        reimb_val = round_curr(Decimal(str(reimbursement_amount or "0.00")))
+        gross_earnings = basic_earned + hra_earned + da_earned + conveyance_earned + med_earned + special_allowance_earned + bonus_val
 
         # 2. Provident Fund (EPF Act, 1952)
         pf_wages = basic_earned + da_earned
@@ -232,7 +237,7 @@ class PayrollService:
         lwf = Decimal("0.00")
         other_deductions = Decimal("0.00")
         total_deductions = emp_pf + emp_esi + pt + monthly_tds + lwf + other_deductions
-        net_salary = gross_earnings - total_deductions
+        net_salary = gross_earnings - total_deductions + reimb_val
 
         return {
             "basic_earned": basic_earned,
@@ -240,7 +245,9 @@ class PayrollService:
             "da_earned": da_earned,
             "conveyance_earned": conveyance_earned,
             "special_allowance_earned": special_allowance_earned,
-            "bonus_or_arrears": Decimal("0.00"),
+            "bonus_or_arrears": bonus_val,
+            "reimbursement_amount": reimb_val,
+            "is_final_settlement": is_final_settlement,
             "gross_earnings": gross_earnings,
             "employee_pf": emp_pf,
             "employee_esi": emp_esi,
@@ -474,6 +481,7 @@ class PayrollService:
         payslips = (await session.execute(payslips_stmt)).scalars().all()
 
         sum_gross = sum(p.gross_earnings for p in payslips)
+        sum_reimb = sum((getattr(p, "reimbursement_amount", None) or Decimal("0.00")) for p in payslips)
         sum_net = sum(p.net_salary for p in payslips)
         sum_emp_pf = sum(p.employee_pf for p in payslips)
         sum_empr_pf = sum(p.employer_pf + p.employer_eps + p.employer_edli for p in payslips)
@@ -514,6 +522,20 @@ class PayrollService:
             credit_amount=Decimal("0.00"),
             description=f"Gross Salaries & Allowances for {run.run_number}"
         ))
+
+        if sum_reimb > Decimal("0.00"):
+            exp_reimb = await LedgerService.ensure_account(
+                session, tenant_id, "4090", "Employee Expense Reimbursements", "expense", "operating_expense", "debit"
+            )
+            lines.append(JournalLine(
+                id=uuid.uuid4(),
+                journal_entry_id=entry.id,
+                tenant_id=tenant_id,
+                account_id=exp_reimb.id,
+                debit_amount=sum_reimb,
+                credit_amount=Decimal("0.00"),
+                description=f"Tax-Exempt Employee Reimbursements for {run.run_number}"
+            ))
 
         if sum_empr_pf > Decimal("0.00"):
             lines.append(JournalLine(

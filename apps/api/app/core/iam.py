@@ -261,9 +261,15 @@ async def require_super_admin_or_owner(
     )
 
 
-# Guard for Company Owner / Director
+# Guard for Company Owner / Director (Payroll Checker)
 require_owner = RequireRole(
     allowed_roles=["company_owner", "owner"],
+    allow_super_admin=True
+)
+
+# Guard for Payroll Maker (Company Owner, Director, or Finance Manager)
+require_payroll_maker = RequireRole(
+    allowed_roles=["company_owner", "owner", "finance_manager"],
     allow_super_admin=True
 )
 

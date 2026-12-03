@@ -38,6 +38,7 @@ Indian private limited startups, OPCs, and LLPs face a fragmented, expensive, an
 3. **Bank Reconciliation Statement (BRS)**: Compares live bank statements with General Ledger Bank Account `1010` as of fiscal year end, calculating true variances without synthetic assumptions.
 4. **Expense Management & Vouchering**: OCR extraction, ITC eligibility tagging (Section 17(5) blocking), and vendor bill archiving in MinIO.
 5. **Auditor Dossier & Sovereign Vault**: Generates 9-section audit ZIP with SHA-256 cryptographic manifests, statutory labor declarations, and Cloudflare R2 / S3 mirrors.
+6. **Sovereign Payroll & People Operations (`FEAT-003`)**: 3-step guided payroll wizard, Employee Self-Service (ESS) invite-link onboarding, LOP/variable pay, Maker-Checker approval, EPFO/ESIC/PT/Form 16/16A exports, and pluggable payout adapters (Bank CMS CSV default + optional RazorpayX).
 
 ---
 

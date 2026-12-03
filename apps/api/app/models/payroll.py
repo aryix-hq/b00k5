@@ -110,7 +110,7 @@ class PayrollRun(Base):
     year = Column(Integer, nullable=False)
     fiscal_year = Column(String(32), nullable=False)
     status = Column(
-        SQLEnum('draft', 'calculated', 'approved', 'locked', 'disbursed', 'sealed', name="payroll_status_enum"),
+        SQLEnum('draft', 'calculated', 'pending_approval', 'approved', 'locked', 'disbursed', 'sealed', name="payroll_status_enum"),
         default='draft',
         nullable=False
     )
@@ -124,6 +124,11 @@ class PayrollRun(Base):
     total_pt = Column(Numeric(15, 2), default=0.00, nullable=False)
     accrual_journal_id = Column(UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True)
     disbursement_journal_id = Column(UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True)
+    approval_submitted_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approval_submitted_at = Column(DateTime(timezone=True), nullable=True)
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
     sealed_at = Column(DateTime(timezone=True), nullable=True)
     sealed_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     sha256_audit_hash = Column(String(64), nullable=True)
@@ -162,6 +167,8 @@ class Payslip(Base):
     tds_deducted = Column(Numeric(15, 2), default=0.00, nullable=False)
     lwf_deducted = Column(Numeric(15, 2), default=0.00, nullable=False)
     other_deductions = Column(Numeric(15, 2), default=0.00, nullable=False)
+    reimbursement_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    is_final_settlement = Column(Boolean, default=False, nullable=False)
     total_deductions = Column(Numeric(15, 2), default=0.00, nullable=False)
     net_salary = Column(Numeric(15, 2), default=0.00, nullable=False)
 

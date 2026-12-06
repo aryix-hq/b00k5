@@ -56,6 +56,10 @@ export interface WizardPayslip {
   net_salary: number;
   payout_status: string;
   payout_link_url?: string | null;
+  gratuity_amount?: number;
+  leave_encashment_amount?: number;
+  advance_emi_deducted?: number;
+  other_deductions?: number;
 }
 
 export interface WizardPayrollRun {
@@ -267,8 +271,19 @@ export function PayrollRunWizard({
                 onChange={(e) => setNewYear(Number(e.target.value))}
                 className="min-h-11 w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
               />
+              <select
+                aria-label="Payroll run type"
+                value={newRunType}
+                onChange={(e) => setNewRunType(e.target.value as 'regular' | 'off_cycle' | 'fnf' | 'bonus')}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+              >
+                <option value="regular">Regular</option>
+                <option value="off_cycle">Off-Cycle</option>
+                <option value="fnf">F&amp;F Settlement</option>
+                <option value="bonus">Bonus</option>
+              </select>
               <button
-                onClick={() => onCreateRun(newMonth, newYear)}
+                onClick={() => onCreateRun(newMonth, newYear, newRunType)}
                 className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-500"
               >
                 <Play className="h-4 w-4" /> Create Run
@@ -349,12 +364,30 @@ export function PayrollRunWizard({
               </button>
             </div>
           ) : (
-            <button
-              onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/epfo-ecr`, `${activeRun.run_number}_epfo_ecr.txt`)}
-              className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
-            >
-              <Download className="h-4 w-4" /> Download EPFO ECR
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Bank CMS format"
+                value={bankFormat}
+                onChange={(e) => setBankFormat(e.target.value as 'hdfc_enet' | 'icici_cms' | 'sbi_cmp')}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+              >
+                <option value="hdfc_enet">HDFC ENet</option>
+                <option value="icici_cms">ICICI CMS</option>
+                <option value="sbi_cmp">SBI CMP</option>
+              </select>
+              <button
+                onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=${bankFormat}`, `${activeRun.run_number}_${bankFormat}_cms.csv`)}
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
+              >
+                <Download className="h-4 w-4" /> Bank CMS CSV
+              </button>
+              <button
+                onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/epfo-ecr`, `${activeRun.run_number}_epfo_ecr.txt`)}
+                className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
+              >
+                <Download className="h-4 w-4" /> Download EPFO ECR
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -716,6 +749,12 @@ export function PayrollRunWizard({
               {Number(drawerSlip.reimbursement_amount || 0) > 0 && (
                 <div className="flex justify-between text-emerald-300"><span>Tax-Exempt Reimbursement</span><span>{fmtINR(drawerSlip.reimbursement_amount)}</span></div>
               )}
+              {Number(drawerSlip.gratuity_amount || 0) > 0 && (
+                <div className="flex justify-between text-emerald-300"><span>F&amp;F Gratuity (15/26)</span><span>{fmtINR(drawerSlip.gratuity_amount)}</span></div>
+              )}
+              {Number(drawerSlip.leave_encashment_amount || 0) > 0 && (
+                <div className="flex justify-between text-emerald-300"><span>F&amp;F Leave Encashment</span><span>{fmtINR(drawerSlip.leave_encashment_amount)}</span></div>
+              )}
             </div>
 
             <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm">
@@ -724,6 +763,9 @@ export function PayrollRunWizard({
               <div className="flex justify-between"><span>Employee ESIC (0.75%)</span><span>{fmtINR(drawerSlip.employee_esi)}</span></div>
               <div className="flex justify-between"><span>Professional Tax</span><span>{fmtINR(drawerSlip.professional_tax)}</span></div>
               <div className="flex justify-between"><span>Income Tax (Sec 192 TDS)</span><span>{fmtINR(drawerSlip.tds_deducted)}</span></div>
+              {Number(drawerSlip.other_deductions || drawerSlip.advance_emi_deducted || 0) > 0 && (
+                <div className="flex justify-between text-amber-300"><span>Advance EMI / Other Deductions</span><span>{fmtINR(drawerSlip.other_deductions || drawerSlip.advance_emi_deducted)}</span></div>
+              )}
               <p className="pt-2 text-xs text-slate-400">
                 {Number(drawerSlip.tds_deducted) === 0
                   ? '₹0 TDS deducted (eligible for Sec 87A rebate / below taxable threshold under selected regime).'

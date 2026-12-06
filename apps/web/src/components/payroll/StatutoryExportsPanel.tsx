@@ -18,6 +18,17 @@ export function StatutoryExportsPanel({ activeRun }: Props) {
   const [whSecret, setWhSecret] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Form 24Q & Challan Remittance state
+  const [f24qQuarter, setF24qQuarter] = useState<'Q1' | 'Q2' | 'Q3' | 'Q4'>('Q3');
+  const [f24qFy, setF24qFy] = useState('2026-27');
+  const [f24qData, setF24qData] = useState<{ total_tds_deducted: number; total_tds_deposited: number; deductees: Array<{ employee_name: string; pan: string; tds_amount: number; status: string }> } | null>(null);
+  const [remitType, setRemitType] = useState<'TDS_192' | 'EPF' | 'ESIC' | 'PT'>('TDS_192');
+  const [remitAmount, setRemitAmount] = useState('');
+  const [remitChallanRef, setRemitChallanRef] = useState('');
+  const [remitBsr, setRemitBsr] = useState('0510002');
+  const [remitDate, setRemitDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [remitting, setRemitting] = useState(false);
+
   useEffect(() => {
     fetchApi('/api/v1/payroll/integrations/razorpayx')
       .then((res) => {
@@ -155,6 +166,110 @@ export function StatutoryExportsPanel({ activeRun }: Props) {
           {saving ? 'Encrypting & Saving...' : 'Save RazorpayX Config'}
         </button>
       </form>
+
+      {/* Form 24Q Quarterly Summary & Statutory Challan Remittance */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-white">Form 24Q (Sec 192 Salary TDS)</h3>
+            <div className="flex items-center gap-2">
+              <input aria-label="Form 24Q FY" value={f24qFy} onChange={(e) => setF24qFy(e.target.value)} className="min-h-11 w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white" />
+              <select aria-label="Form 24Q Quarter" value={f24qQuarter} onChange={(e) => setF24qQuarter(e.target.value as 'Q1' | 'Q2' | 'Q3' | 'Q4')} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white">
+                <option value="Q1">Q1</option>
+                <option value="Q2">Q2</option>
+                <option value="Q3">Q3</option>
+                <option value="Q4">Q4</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const data = await fetchApi(`/api/v1/payroll/statutory/form-24q?fiscal_year=${encodeURIComponent(f24qFy)}&quarter=${f24qQuarter}`);
+                    setF24qData(data);
+                  } catch (err: unknown) {
+                    showToast(err instanceof Error ? err.message : 'Failed to load Form 24Q', 'error');
+                  }
+                }}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-white hover:bg-slate-700"
+              >
+                Load 24Q
+              </button>
+            </div>
+          </div>
+          {f24qData && (
+            <div className="space-y-2 text-xs text-slate-300">
+              <div>Deducted: ₹{Number(f24qData.total_tds_deducted || 0).toLocaleString('en-IN')} · Deposited: ₹{Number(f24qData.total_tds_deposited || 0).toLocaleString('en-IN')}</div>
+              <div className="max-h-40 overflow-y-auto space-y-1">
+                {f24qData.deductees.map((d, idx) => (
+                  <div key={idx} className="flex justify-between rounded border border-slate-800 bg-slate-950 px-2.5 py-1.5">
+                    <span>{d.employee_name} ({d.pan})</span>
+                    <span>₹{Number(d.tds_amount).toLocaleString('en-IN')} · {d.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setRemitting(true);
+            try {
+              const params = new URLSearchParams({
+                liability_type: remitType,
+                fiscal_year: f24qFy,
+                quarter: f24qQuarter,
+                payment_date: remitDate,
+                amount: remitAmount,
+                challan_ref: remitChallanRef,
+                bsr_code: remitBsr,
+              });
+              await fetchApi(`/api/v1/payroll/statutory/remit-challan?${params.toString()}`, { method: 'POST' });
+              showToast('Statutory challan remitted & posted to GL', 'success');
+              setRemitAmount('');
+              setRemitChallanRef('');
+            } catch (err: unknown) {
+              showToast(err instanceof Error ? err.message : 'Challan remittance failed', 'error');
+            } finally {
+              setRemitting(false);
+            }
+          }}
+          className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4"
+        >
+          <h3 className="text-base font-semibold text-white">Record Statutory Challan Remittance</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Liability</label>
+              <select aria-label="Statutory liability" value={remitType} onChange={(e) => setRemitType(e.target.value as 'TDS_192' | 'EPF' | 'ESIC' | 'PT')} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white">
+                <option value="TDS_192">TDS u/s 192 (ITNS 281)</option>
+                <option value="EPF">EPF Challan</option>
+                <option value="ESIC">ESIC Challan</option>
+                <option value="PT">Professional Tax</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Amount (₹)</label>
+              <input required type="number" min={1} step="0.01" value={remitAmount} onChange={(e) => setRemitAmount(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">Challan Serial (3-10 chars)</label>
+              <input required minLength={3} maxLength={10} placeholder="00142" value={remitChallanRef} onChange={(e) => setRemitChallanRef(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">BSR Code (7 digits)</label>
+              <input required minLength={7} maxLength={7} value={remitBsr} onChange={(e) => setRemitBsr(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            </div>
+            <div className="col-span-2">
+              <label className="mb-1 block text-xs text-slate-400">Payment Date</label>
+              <input required type="date" value={remitDate} onChange={(e) => setRemitDate(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+            </div>
+          </div>
+          <button disabled={remitting} type="submit" className="min-h-11 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
+            {remitting ? 'Recording...' : 'Record Challan & Clear GL'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

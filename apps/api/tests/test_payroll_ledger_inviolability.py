@@ -18,19 +18,19 @@ def test_statutory_tds_192_calculation():
     )
     assert tax_775k == Decimal("0.00")
 
-    # 2. New Tax Regime: Annual gross 12,75,000
-    # Standard deduction = 75,000 -> Taxable = 12,00,000
-    # Slabs:
-    # 0 - 3L: 0
-    # 3L - 7L: 4L * 5% = 20,000
-    # 7L - 10L: 3L * 10% = 30,000
-    # 10L - 12L: 2L * 15% = 30,000
-    # Total tax = 80,000 + 4% cess = 83,200
+    # 2. New Tax Regime (Finance Act 2025): Annual gross 12,75,000 -> Taxable = 12,00,000 -> Nil via Sec 87A rebate
     tax_1275k = PayrollService.calculate_statutory_tds_192(
         projected_annual_gross=Decimal("1275000.00"),
         regime="new_115bac"
     )
-    assert tax_1275k == Decimal("83200.00")
+    assert tax_1275k == Decimal("0.00")
+
+    # 2b. New Tax Regime: Annual gross 15,75,000 -> Taxable = 15,00,000 -> 1,05,000 + 4% cess = 1,09,200
+    tax_1575k = PayrollService.calculate_statutory_tds_192(
+        projected_annual_gross=Decimal("1575000.00"),
+        regime="new_115bac"
+    )
+    assert tax_1575k == Decimal("109200.00")
 
     # 3. Old Tax Regime with 80C, 80D, 24b deductions
     # Gross = 12,00,000; Std Ded = 50,000; 80C = 1,50,000; 80D = 25,000; 24b = 2,00,000

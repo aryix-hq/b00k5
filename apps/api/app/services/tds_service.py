@@ -500,14 +500,27 @@ class TDSService:
         if not tenant:
             raise ValueError(f"Tenant {tenant_id} not found.")
 
-        # Deductions for this quarter
+        # Deductions for this quarter (exclude Sec 192 salary TDS; use Form 24Q for Sec 192)
+        fy_clean = fiscal_year.replace("FY ", "").strip()
+        if len(fy_clean) == 9 and fy_clean[4] == "-":
+            fy_short = f"{fy_clean[:4]}-{fy_clean[7:9]}"
+            fy_long = fy_clean
+        elif len(fy_clean) == 7 and fy_clean[4] == "-":
+            fy_short = fy_clean
+            fy_long = f"{fy_clean[:4]}-20{fy_clean[5:7]}"
+        else:
+            fy_short = fy_clean
+            fy_long = fy_clean
+        fy_variants = list({fy_short, fy_long, f"FY {fy_short}", f"FY {fy_long}"})
+
         stmt_d = (
             select(TDSDeduction)
             .where(
                 and_(
                     TDSDeduction.tenant_id == tenant_id,
-                    TDSDeduction.fiscal_year == fiscal_year,
-                    TDSDeduction.quarter == quarter
+                    TDSDeduction.fiscal_year.in_(fy_variants),
+                    TDSDeduction.quarter == quarter,
+                    TDSDeduction.section != "192",
                 )
             )
             .order_by(TDSDeduction.deduction_date.asc())
@@ -520,8 +533,9 @@ class TDSService:
             .where(
                 and_(
                     TDSChallan.tenant_id == tenant_id,
-                    TDSChallan.fiscal_year == fiscal_year,
-                    TDSChallan.quarter == quarter
+                    TDSChallan.fiscal_year.in_(fy_variants),
+                    TDSChallan.quarter == quarter,
+                    TDSChallan.section != "192",
                 )
             )
             .order_by(TDSChallan.payment_date.asc())
@@ -718,6 +732,7 @@ class TDSService:
                 challan_serial_no=challan_ref,
                 payment_date=payment_date,
                 tds_amount=amt,
+                auto_post_jv=False,
             )
             liab_acc = await LedgerService.ensure_account(
                 db, tenant_id, "2076", "TDS Payable u/s 192 (Salaries)", "liability", "tax_liability", "credit"

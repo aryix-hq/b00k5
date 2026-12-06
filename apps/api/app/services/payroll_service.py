@@ -46,24 +46,31 @@ class PayrollService:
         base_tax: Decimal,
         taxable_income: Decimal,
         thresholds: List[Tuple[Decimal, Decimal]],
+        tax_at_threshold_fn: Optional[Any] = None,
     ) -> Decimal:
-        """Applies Indian Income Tax surcharge with marginal relief at each threshold."""
+        """Applies Indian Income Tax surcharge with exact marginal relief at each threshold."""
         if base_tax <= Decimal("0.00"):
             return Decimal("0.00")
         applicable_rate = Decimal("0.00")
         crossed_threshold = Decimal("0.00")
-        for limit, rate in thresholds:
+        prev_rate = Decimal("0.00")
+        for idx, (limit, rate) in enumerate(thresholds):
             if taxable_income > limit:
                 applicable_rate = rate
                 crossed_threshold = limit
+                prev_rate = thresholds[idx + 1][1] if (idx + 1) < len(thresholds) else Decimal("0.00")
                 break
         if applicable_rate == Decimal("0.00"):
             return Decimal("0.00")
         raw_surcharge = base_tax * applicable_rate
-        # Marginal relief: total tax + surcharge cannot exceed (tax at threshold + income above threshold)
-        # Approximated cleanly against base tax at threshold boundary:
         excess_income = taxable_income - crossed_threshold
-        if raw_surcharge > excess_income:
+        if tax_at_threshold_fn is not None:
+            base_at_thresh = tax_at_threshold_fn(crossed_threshold)
+            total_at_thresh = base_at_thresh * (Decimal("1.00") + prev_rate)
+            max_total_tax = total_at_thresh + excess_income
+            if (base_tax + raw_surcharge) > max_total_tax:
+                return round_curr(max(Decimal("0.00"), max_total_tax - base_tax))
+        elif raw_surcharge > excess_income:
             return round_curr(excess_income)
         return round_curr(raw_surcharge)
 
@@ -267,7 +274,10 @@ class PayrollService:
     ) -> Dict[str, Any]:
         """Computes Full & Final (F&F) Gratuity (15/26, >=5 yrs), Leave Encashment, and Notice Recovery."""
         doj = employee.date_of_joining or exit_date
-        completed_years = max(0, (exit_date - doj).days // 365)
+        total_days_service = max(0, (exit_date - doj).days)
+        completed_years = total_days_service // 365
+        if (total_days_service % 365) >= 240:
+            completed_years += 1
         m_basic = Decimal(str(structure.monthly_basic or 0))
         m_da = Decimal(str(structure.monthly_da or 0))
         m_gross = Decimal(str(structure.monthly_gross or 0))
@@ -279,6 +289,7 @@ class PayrollService:
         )
         gratuity_exempt = min(gratuity, Decimal("2000000.00"))
         leave_encashment = round_curr(max(Decimal("0.00"), unavailed_leave_days) * (m_basic / Decimal("26")))
+        leave_encashment_exempt = min(leave_encashment, Decimal("2500000.00"))
         notice_recovery = round_curr(max(Decimal("0.00"), notice_recovery_days) * (m_gross / Decimal("30")))
         net_adj = gratuity + leave_encashment - notice_recovery - max(Decimal("0.00"), outstanding_advance_balance)
         return {
@@ -376,9 +387,14 @@ class PayrollService:
         # 4. Professional Tax (with gender exemption support)
         pt = PayrollService.calculate_professional_tax(gross_earnings, employee.pt_state, month, getattr(employee, "gender", None))
 
-        # 5. TDS Section 192 (avoid 12x annualization of one-time bonuses + apply HRA u/s 10(13A))
+        # 5. TDS Section 192: annualize recurring salary x12, and withhold 100% of incremental tax on one-time bonus/taxable F&F in this month
+        grat_amt = round_curr(Decimal(str(gratuity_amount or "0.00")))
+        leave_enc = round_curr(Decimal(str(leave_encashment_amount or "0.00")))
+        taxable_fnf = max(Decimal("0.00"), grat_amt - Decimal("2000000.00")) + max(Decimal("0.00"), leave_enc - Decimal("2500000.00"))
+
         recurring_gross = max(Decimal("0.00"), gross_earnings - bonus_val)
-        projected_annual_gross = (recurring_gross * Decimal("12")) + bonus_val
+        projected_annual_recurring = recurring_gross * Decimal("12")
+        projected_annual_with_onetime = projected_annual_recurring + bonus_val + taxable_fnf
         v_80c = (Decimal(str(tax_declaration.sec_80c_total_verified)) if tax_declaration else Decimal("0.00")) + (emp_pf * Decimal("12"))
         v_80d = Decimal(str((tax_declaration.sec_80d_self_family + tax_declaration.sec_80d_parents))) if tax_declaration else Decimal("0.00")
         v_24b = Decimal(str(tax_declaration.sec_24b_home_loan_interest)) if tax_declaration else Decimal("0.00")
@@ -393,8 +409,8 @@ class PayrollService:
                     is_metro_city=bool(tax_declaration.is_metro_city),
                 )
 
-        annual_tds = PayrollService.calculate_statutory_tds_192(
-            projected_annual_gross=projected_annual_gross,
+        annual_tds_recurring = PayrollService.calculate_statutory_tds_192(
+            projected_annual_gross=projected_annual_recurring,
             regime=employee.tax_regime,
             verified_80c=v_80c,
             verified_80d=v_80d,
@@ -402,7 +418,20 @@ class PayrollService:
             hra_exemption=hra_ex,
             professional_tax=pt * Decimal("12"),
         )
-        monthly_tds = round_curr(annual_tds / Decimal("12"))
+        if bonus_val > Decimal("0.00") or taxable_fnf > Decimal("0.00"):
+            annual_tds_total = PayrollService.calculate_statutory_tds_192(
+                projected_annual_gross=projected_annual_with_onetime,
+                regime=employee.tax_regime,
+                verified_80c=v_80c,
+                verified_80d=v_80d,
+                verified_24b=v_24b,
+                hra_exemption=hra_ex,
+                professional_tax=pt * Decimal("12"),
+            )
+            incremental_onetime_tds = max(Decimal("0.00"), annual_tds_total - annual_tds_recurring)
+            monthly_tds = round_curr(annual_tds_recurring / Decimal("12")) + round_curr(incremental_onetime_tds)
+        else:
+            monthly_tds = round_curr(annual_tds_recurring / Decimal("12"))
 
         # 6. Deductions & Net Pay
         lwf = Decimal("0.00")
@@ -752,7 +781,8 @@ class PayrollService:
         sum_notice_rec = sum((getattr(p, "notice_recovery_amount", None) or Decimal("0.00")) for p in payslips)
         sum_net = sum(p.net_salary for p in payslips)
         sum_emp_pf = sum(p.employee_pf for p in payslips)
-        sum_empr_pf = sum(p.employer_pf + p.employer_eps + p.employer_edli for p in payslips)
+        epf_admin = PayrollService.calculate_epf_admin_charges(payslips)
+        sum_empr_pf = sum(p.employer_pf + p.employer_eps + p.employer_edli for p in payslips) + epf_admin
         sum_emp_esi = sum(p.employee_esi for p in payslips)
         sum_empr_esi = sum(p.employer_esi for p in payslips)
         sum_pt = sum(p.professional_tax for p in payslips)
@@ -1418,7 +1448,7 @@ class PayrollService:
                 select(TDSDeduction).where(
                     and_(
                         TDSDeduction.tenant_id == emp.tenant_id,
-                        TDSDeduction.deductee_pan == emp.pan_number,
+                        TDSDeduction.deductee_pan == (emp.pan_number or "").strip().upper(),
                         TDSDeduction.section == "192",
                         TDSDeduction.fiscal_year.in_(fy_variants),
                     )
@@ -1460,11 +1490,20 @@ class PayrollService:
                     })
             quarters = list(q_map.values())
         elif final_tds > Decimal("0.00"):
+            q_amt = float(round_curr(final_tds / Decimal("4")))
             quarters = [
-                {"quarter": "FY-YTD", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
+                {"quarter": "Q1 (Apr - Jun)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
+                {"quarter": "Q2 (Jul - Sep)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
+                {"quarter": "Q3 (Oct - Dec)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
+                {"quarter": "Q4 (Jan - Mar)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": float(final_tds - Decimal(str(q_amt * 3))), "amount_deposited": 0.0},
             ]
         else:
-            quarters = []
+            quarters = [
+                {"quarter": "Q1 (Apr - Jun)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                {"quarter": "Q2 (Jul - Sep)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                {"quarter": "Q3 (Oct - Dec)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                {"quarter": "Q4 (Jan - Mar)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
+            ]
 
         try:
             fy_s_yr = int(fy_short[:4])
@@ -1478,7 +1517,7 @@ class PayrollService:
 
         tenant_name = tenant.legal_name if tenant else "Company"
         tenant_pan = tenant.pan if tenant else "N/A"
-        tenant_tan = ((tenant.statutory_profile or {}).get("tan") or "N/A") if tenant else "N/A"
+        tenant_tan = ((tenant.statutory_profile or {}).get("tan") or getattr(tenant, "tan", None) or "N/A") if tenant else "N/A"
         tenant_addr = (tenant.registered_office or "N/A") if tenant else "N/A"
         cert_no = f"TRACES-{fy_short.replace('-', '')}-{(emp.pan_number or 'XXXXX')[:5]}"
 

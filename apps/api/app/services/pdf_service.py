@@ -598,6 +598,9 @@ class PDFService:
         cess = float(form_16_data.get("health_and_education_cess") or 0.0)
         tot_tax_payable = float(form_16_data.get("total_tax_payable") or 0.0)
         tot_tax_deducted = float(form_16_data.get("total_tax_deducted") or 0.0)
+        hra_ex_10 = float(form_16_data.get("hra_exemption_10_13a") or 0.0)
+        surcharge_amt = float(form_16_data.get("surcharge") or 0.0)
+        cert_no = str(form_16_data.get("certificate_number") or f"CERT-{emp_pan[-4:]}-{ay[:4]}")
 
         quarters = form_16_data.get("quarterly_tds_summary")
         if not quarters:
@@ -744,7 +747,7 @@ class PDFService:
         c.rect(margin_l + 10, bar_y - 18, width - 20, 20, fill=1, stroke=0)
         c.setFont(font_bold, 8.5)
         c.setFillColor(colors.white)
-        c.drawString(margin_l + 20, bar_y - 12, f"CIT (TDS) Jurisdiction: Range 1(1), Bangalore  |  Tax Regime: {regime.replace('_', ' ').upper()}  |  Certificate No: CERT-{emp_pan[-4:]}-{ay[:4]}")
+        c.drawString(margin_l + 20, bar_y - 12, f"Tax Regime: {regime.replace('_', ' ').upper()}  |  Certificate No: {cert_no}")
 
         # Part A Table: Quarterly Breakdown
         tbl_top = bar_y - 45
@@ -776,14 +779,15 @@ class PDFService:
             c.drawRightString(margin_r - 20, row_y + 6, format_inr(float(q.get("amount_deposited", 0.0))))
 
         # Total Row
+        tot_deposited = sum(float(q.get("amount_deposited") or 0.0) for q in quarters)
         row_y -= 22
         c.setFillColor(c_bg)
         c.rect(margin_l + 10, row_y, width - 20, 22, fill=1, stroke=1)
         c.setFont(font_bold, 8.5)
         c.setFillColor(c_primary)
-        c.drawString(margin_l + 20, row_y + 7, "Total TDS Deposited:")
+        c.drawString(margin_l + 20, row_y + 7, "Total TDS Deducted / Deposited:")
         c.drawRightString(margin_l + 350, row_y + 7, format_inr(tot_tax_deducted))
-        c.drawRightString(margin_r - 20, row_y + 7, format_inr(tot_tax_deducted))
+        c.drawRightString(margin_r - 20, row_y + 7, format_inr(tot_deposited))
 
         # Verification Statement
         ver_y = row_y - 45
@@ -856,27 +860,30 @@ class PDFService:
         c.drawString(margin_l + 20, comp_y - 12, "Particulars")
         c.drawRightString(margin_r - 20, comp_y - 12, "Amount (Rs.)")
 
+        slab_tax_gross = max(0.0, tax_on_inc + rebate_87a - surcharge_amt)
+        net_diff = tot_tax_payable - tot_tax_deducted
+        net_diff_str = format_inr(net_diff) if net_diff >= 0 else f"({format_inr(abs(net_diff))})"
         items = [
             ("1. Gross Salary", "", True),
             ("   (a) Salary as per provisions contained in sec 17(1)", format_inr(gross_salary), False),
             ("   (b) Value of perquisites under section 17(2)", format_inr(0.0), False),
             ("   (c) Profits in lieu of salary under section 17(3)", format_inr(0.0), False),
             ("   Total Gross Salary", format_inr(gross_salary), True),
-            ("2. Less: Allowances to the extent exempt under section 10", format_inr(0.0), False),
-            ("3. Balance (1 - 2)", format_inr(gross_salary), True),
+            ("2. Less: Allowances exempt u/s 10 (incl. 10(13A) HRA)", format_inr(hra_ex_10), False),
+            ("3. Balance (1 - 2)", format_inr(max(0.0, gross_salary - hra_ex_10)), True),
             ("4. Deductions under Section 16:", "", True),
             ("   (a) Standard deduction under section 16(ia)", format_inr(std_ded), False),
             ("   (b) Tax on employment (Professional Tax) under section 16(iii)", format_inr(pt), False),
             ("   Total Deductions under Section 16", format_inr(std_ded + pt), True),
             ("5. Income chargeable under the head 'Salaries' (3 - 4)", format_inr(net_sal_16), True),
-            ("6. Deductions under Chapter VI-A (80C, 80D, etc.)", format_inr(via_ded), False),
+            ("6. Deductions under Chapter VI-A (80C, 80D, 24b, etc.)", format_inr(via_ded), False),
             ("7. Total Taxable Income (5 - 6)", format_inr(taxable_inc), True),
-            ("8. Tax on Total Income", format_inr(tax_on_inc), False),
+            ("8. Tax on Total Income (before Rebate 87A)", format_inr(slab_tax_gross), False),
             ("9. Less: Rebate under Section 87A", format_inr(rebate_87a), False),
-            ("10. Health and Education Cess @ 4%", format_inr(cess), False),
+            ("10. Add: Surcharge & Health/Education Cess @ 4%", format_inr(surcharge_amt + cess), False),
             ("11. Total Tax Payable (8 - 9 + 10)", format_inr(tot_tax_payable), True),
             ("12. Less: Tax Deducted at Source (TDS u/s 192)", format_inr(tot_tax_deducted), True),
-            ("13. Net Tax Payable / (Refundable)", format_inr(max(0.0, tot_tax_payable - tot_tax_deducted)), True),
+            ("13. Net Tax Payable / (Refundable)", net_diff_str, True),
         ]
 
         row_y = comp_y - 18

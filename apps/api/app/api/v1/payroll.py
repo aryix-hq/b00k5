@@ -1573,6 +1573,40 @@ async def upload_ess_tax_proof(
     return {"status": "uploaded", "vault_path": f"{settings.BUCKET_RECEIPTS}/{obj_name}", "size_bytes": len(content)}
 
 
+@router.get("/tax-declarations", dependencies=[Depends(require_payroll_maker)])
+async def list_tenant_tax_declarations(
+    fiscal_year: Optional[str] = Query(None),
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Lists all Chapter VI-A tax declarations for HR verification queue."""
+    stmt = (
+        select(EmployeeTaxDeclaration, Employee.first_name, Employee.last_name, Employee.employee_code)
+        .join(Employee, EmployeeTaxDeclaration.employee_id == Employee.id)
+        .where(EmployeeTaxDeclaration.tenant_id == ctx.tenant.id)
+        .order_by(EmployeeTaxDeclaration.created_at.desc())
+    )
+    if fiscal_year:
+        stmt = stmt.where(EmployeeTaxDeclaration.fiscal_year == fiscal_year)
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": str(d.id),
+            "employee_id": str(d.employee_id),
+            "employee_name": f"{fn} {ln}".strip(),
+            "employee_code": code,
+            "fiscal_year": d.fiscal_year,
+            "regime": d.regime,
+            "sec_80c_total_claimed": float(d.sec_80c_total_claimed or 0),
+            "sec_80c_total_verified": float(d.sec_80c_total_verified or 0),
+            "sec_80d_total": float((d.sec_80d_self_family or 0) + (d.sec_80d_parents or 0)),
+            "annual_rent_paid": float(d.annual_rent_paid or 0),
+            "verification_status": d.verification_status,
+        }
+        for d, fn, ln, code in rows
+    ]
+
+
 @router.patch("/employees/{employee_id}/tax-declarations/{decl_id}/verify", response_model=EmployeeTaxDeclarationResponse, dependencies=[Depends(require_payroll_maker)])
 async def verify_employee_tax_declaration(
     employee_id: uuid.UUID,

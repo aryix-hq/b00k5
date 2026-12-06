@@ -151,7 +151,7 @@ async def test_p3_offcycle_fnf_gratuity_leave_lop_and_salary_advance():
         lv_id = lv_res.json()["id"]
         assert (await client.patch(f"/api/v1/payroll/leave-requests/{lv_id}/decide?decision=approved", headers=headers)).status_code == 200
 
-        # 3. F&F Preview: 6 completed years * (52,000 * 15 / 26 = 30,000) = 1,80,000 gratuity
+        # 3. F&F Preview: 2020-01-01 to 2026-11-30 = 6 yrs 11 mos (>= 240 days -> rounds to 7 yrs under Sec 4(2)) * 30,000 = 2,10,000 gratuity
         fnf_res = await client.post(
             f"/api/v1/payroll/employees/{emp_id}/fnf-preview",
             json={"exit_date": "2026-11-30", "unavailed_leave_days": 13, "notice_recovery_days": 0},
@@ -159,8 +159,8 @@ async def test_p3_offcycle_fnf_gratuity_leave_lop_and_salary_advance():
         )
         assert fnf_res.status_code == 200, fnf_res.text
         fnf_data = fnf_res.json()
-        assert fnf_data["completed_years_service"] == 6
-        assert float(fnf_data["gratuity_amount"]) == 180000.0
+        assert fnf_data["completed_years_service"] == 7
+        assert float(fnf_data["gratuity_amount"]) == 210000.0
         assert float(fnf_data["leave_encashment_amount"]) == 26000.0
         assert float(fnf_data["outstanding_advance_balance"]) == 20000.0
 

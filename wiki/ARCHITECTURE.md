@@ -254,6 +254,7 @@ flowchart TD
 - `GET /ess/me`
 - `POST /ess/tax-declarations`
 - `POST /ess/tax-declarations/proofs`
+- `GET /tax-declarations`
 - `PATCH /employees/{employee_id}/tax-declarations/{decl_id}/verify`
 - `GET /payslips/{payslip_id}/pdf`
 - `GET /statutory/form-24q`

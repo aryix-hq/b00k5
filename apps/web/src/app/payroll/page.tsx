@@ -75,7 +75,6 @@ export default function PayrollPage() {
         method: 'POST',
         body: JSON.stringify({ month, year, run_type: runType }),
       });
-      await fetchApi(`/api/v1/payroll/runs/${created.id}/calculate`, { method: 'POST' });
       showToast('Payroll run created & calculated', 'success');
       await loadAll();
       await selectRun(created.id);

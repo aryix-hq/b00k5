@@ -87,7 +87,17 @@ export function PeopleDirectory({
   const [editRegime, setEditRegime] = useState('new_115bac');
   const [editUan, setEditUan] = useState('');
   const [editEsic, setEditEsic] = useState('');
+  const [editExitDate, setEditExitDate] = useState('');
   const [reviseCtc, setReviseCtc] = useState('');
+
+  // HR Ops state: Leave Queue, Tax Declarations Queue, Salary Advances
+  const [leaveQueue, setLeaveQueue] = useState<Array<{ id: string; employee_id: string; leave_type: string; start_date: string; end_date: string; days: number; status: string }>>([]);
+  const [taxQueue, setTaxQueue] = useState<Array<{ id: string; employee_id: string; employee_name: string; employee_code: string; fiscal_year: string; sec_80c_total_claimed: number; sec_80c_total_verified: number; verification_status: string }>>([]);
+  const [advances, setAdvances] = useState<Array<{ id: string; employee_id: string; advance_number: string; principal_amount: number; monthly_emi: number; remaining_balance: number; status: string }>>([]);
+  const [advEmpId, setAdvEmpId] = useState('');
+  const [advPrincipal, setAdvPrincipal] = useState('');
+  const [advEmi, setAdvEmi] = useState('');
+  const [fnfPreview, setFnfPreview] = useState<{ gratuity_amount: number; leave_encashment_amount: number; notice_recovery_amount: number; outstanding_advance_balance: number; net_fnf_settlement_adjustment: number } | null>(null);
 
   const loadPayments = async () => {
     try {
@@ -98,8 +108,24 @@ export function PeopleDirectory({
     }
   };
 
+  const loadHrQueues = async () => {
+    try {
+      const [lvs, txs, advs] = await Promise.all([
+        fetchApi('/api/v1/payroll/leave-requests').catch(() => []),
+        fetchApi('/api/v1/payroll/tax-declarations').catch(() => []),
+        fetchApi('/api/v1/payroll/advances').catch(() => []),
+      ]);
+      setLeaveQueue(Array.isArray(lvs) ? lvs : []);
+      setTaxQueue(Array.isArray(txs) ? txs : []);
+      setAdvances(Array.isArray(advs) ? advs : []);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     loadPayments();
+    loadHrQueues();
   }, [contractors.length]);
 
   const openEmpDrawer = (emp: WizardEmployee) => {
@@ -111,6 +137,8 @@ export function PeopleDirectory({
     setEditRegime(emp.tax_regime || 'new_115bac');
     setEditUan((emp as WizardEmployee & { uan_number?: string }).uan_number || '');
     setEditEsic((emp as WizardEmployee & { esic_number?: string }).esic_number || '');
+    setEditExitDate((emp as WizardEmployee & { date_of_exit?: string }).date_of_exit || '');
+    setFnfPreview(null);
     setReviseCtc('');
   };
 
@@ -129,6 +157,7 @@ export function PeopleDirectory({
           tax_regime: editRegime,
           uan_number: editUan || undefined,
           esic_number: editEsic || undefined,
+          date_of_exit: editExitDate || undefined,
         }),
       });
       const ctcVal = Number(reviseCtc || 0);
@@ -383,7 +412,21 @@ export function PeopleDirectory({
                   <td className="px-4 py-3 text-sky-300">Contractor ({c.tds_section})</td>
                   <td className="px-4 py-3 font-mono text-xs text-slate-300">{c.pan_number}</td>
                   <td className="px-4 py-3 text-xs text-slate-300 capitalize">{c.status || 'active'} · PAN {c.pan_number ? 'Set' : 'Missing'}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right space-x-2">
+                    <button
+                      onClick={async () => {
+                        try {
+                          await fetchApi(`/api/v1/payroll/contractors/${c.id}/verify-bank`, { method: 'POST' });
+                          showToast('Contractor Penny-Drop initiated', 'success');
+                          await onRefresh();
+                        } catch (err: unknown) {
+                          showToast(err instanceof Error ? err.message : 'Verification failed', 'error');
+                        }
+                      }}
+                      className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-sky-700 px-3 text-xs text-sky-200 hover:bg-sky-950/40"
+                    >
+                      Verify Bank
+                    </button>
                     <button
                       onClick={() => downloadPdf(`/api/v1/payroll/contractors/${c.id}/form-16a/pdf`, `Form16A_${c.contractor_code}.pdf`)}
                       className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-sky-300 hover:bg-slate-800"
@@ -516,6 +559,38 @@ export function PeopleDirectory({
                 <input maxLength={17} value={editEsic} onChange={(e) => setEditEsic(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">Date of Exit (F&amp;F)</label>
+                <input type="date" value={editExitDate} onChange={(e) => setEditExitDate(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!selectedEmp) return;
+                    try {
+                      const prev = await fetchApi(`/api/v1/payroll/employees/${selectedEmp.id}/fnf-preview`, {
+                        method: 'POST',
+                        body: JSON.stringify({ exit_date: editExitDate || new Date().toISOString().slice(0, 10), unavailed_leave_days: 0, notice_recovery_days: 0 }),
+                      });
+                      setFnfPreview(prev);
+                    } catch (err: unknown) {
+                      showToast(err instanceof Error ? err.message : 'F&F preview failed', 'error');
+                    }
+                  }}
+                  className="min-h-11 w-full rounded-lg border border-sky-700 bg-sky-950/40 text-xs font-medium text-sky-200 hover:bg-sky-900/50"
+                >
+                  Preview F&amp;F Settlement
+                </button>
+              </div>
+            </div>
+            {fnfPreview && (
+              <div className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs space-y-1 text-slate-300">
+                <div>Gratuity: ₹{Number(fnfPreview.gratuity_amount).toLocaleString('en-IN')} · Leave Encashment: ₹{Number(fnfPreview.leave_encashment_amount).toLocaleString('en-IN')}</div>
+                <div>Advance Balance: ₹{Number(fnfPreview.outstanding_advance_balance).toLocaleString('en-IN')} · Net F&amp;F Adj: ₹{Number(fnfPreview.net_fnf_settlement_adjustment).toLocaleString('en-IN')}</div>
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs text-slate-400">Revise Annual CTC (INR ₹, optional)</label>
               <input type="number" min={100000} placeholder="Leave blank to keep current CTC" value={reviseCtc} onChange={(e) => setReviseCtc(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
@@ -526,6 +601,120 @@ export function PeopleDirectory({
           </form>
         </div>
       )}
+
+      {/* HR Operations: Leave Approvals, Tax Declaration Verification & Salary Advances */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3">
+          <h3 className="text-sm font-semibold text-white">Leave / LOP Approvals ({leaveQueue.filter((l) => l.status === 'pending').length})</h3>
+          {leaveQueue.length === 0 ? (
+            <p className="text-xs text-slate-400">No leave requests submitted.</p>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {leaveQueue.map((lv) => (
+                <div key={lv.id} className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs space-y-1.5">
+                  <div className="flex justify-between text-slate-200">
+                    <span>{lv.start_date} → {lv.end_date} ({lv.days}d)</span>
+                    <span className="uppercase text-slate-400">{lv.status}</span>
+                  </div>
+                  {lv.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button
+                        onClick={async () => {
+                          await fetchApi(`/api/v1/payroll/leave-requests/${lv.id}/decide?decision=approved`, { method: 'PATCH' });
+                          await loadHrQueues();
+                          showToast('Leave approved', 'success');
+                        }}
+                        className="min-h-11 flex-1 rounded bg-emerald-600 text-white"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await fetchApi(`/api/v1/payroll/leave-requests/${lv.id}/decide?decision=rejected`, { method: 'PATCH' });
+                          await loadHrQueues();
+                          showToast('Leave rejected', 'success');
+                        }}
+                        className="min-h-11 flex-1 rounded border border-slate-700 text-slate-300"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3">
+          <h3 className="text-sm font-semibold text-white">Tax Declaration Verification ({taxQueue.filter((t) => t.verification_status === 'submitted').length})</h3>
+          {taxQueue.length === 0 ? (
+            <p className="text-xs text-slate-400">No tax declarations submitted yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {taxQueue.map((td) => (
+                <div key={td.id} className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs space-y-1.5">
+                  <div className="flex justify-between text-slate-200">
+                    <span>{td.employee_name} ({td.fiscal_year})</span>
+                    <span className="uppercase text-slate-400">{td.verification_status}</span>
+                  </div>
+                  <div className="text-slate-400">80C Claimed: ₹{Number(td.sec_80c_total_claimed).toLocaleString('en-IN')}</div>
+                  {td.verification_status === 'submitted' && (
+                    <button
+                      onClick={async () => {
+                        await fetchApi(`/api/v1/payroll/employees/${td.employee_id}/tax-declarations/${td.id}/verify?verification_status=verified`, { method: 'PATCH' });
+                        await loadHrQueues();
+                        showToast('Tax declaration verified', 'success');
+                      }}
+                      className="min-h-11 w-full rounded bg-emerald-600 text-white"
+                    >
+                      Verify Claimed Amount
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await fetchApi('/api/v1/payroll/advances', {
+                method: 'POST',
+                body: JSON.stringify({
+                  employee_id: advEmpId,
+                  principal_amount: Number(advPrincipal || 0),
+                  monthly_emi: Number(advEmi || 0),
+                }),
+              });
+              showToast('Salary advance issued & posted to GL', 'success');
+              setAdvPrincipal('');
+              setAdvEmi('');
+              await loadHrQueues();
+            } catch (err: unknown) {
+              showToast(err instanceof Error ? err.message : 'Advance failed', 'error');
+            }
+          }}
+          className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3"
+        >
+          <h3 className="text-sm font-semibold text-white">Salary Advances ({advances.filter((a) => a.status === 'active').length} active)</h3>
+          <select aria-label="Advance employee" required value={advEmpId} onChange={(e) => setAdvEmpId(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white">
+            <option value="">Select employee...</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>{e.first_name} {e.last_name} ({e.employee_code})</option>
+            ))}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <input required type="number" min={100} placeholder="Principal (₹)" value={advPrincipal} onChange={(e) => setAdvPrincipal(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white" />
+            <input required type="number" min={100} placeholder="Monthly EMI (₹)" value={advEmi} onChange={(e) => setAdvEmi(e.target.value)} className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white" />
+          </div>
+          <button type="submit" className="min-h-11 w-full rounded-lg bg-emerald-600 text-xs font-medium text-white hover:bg-emerald-500">
+            Issue Salary Advance
+          </button>
+        </form>
+      </div>
 
       {/* Invite Modal (Single + Bulk CSV) */}
       {showInvite && (

@@ -143,8 +143,8 @@ def test_p1_statutory_math_hra_bonus_pt_esic_epf_age58():
     # Age >= 58: EPS must be 0 and Employer PF must equal full 1800
     assert comp["employer_eps"] == Decimal("0.00")
     assert comp["employer_pf"] == Decimal("1800.00")
-    # Annualized gross = 100k*12 + 200k = 14,00,000; std ded 75k -> 13,25,000 taxable -> much lower than 36L*12x bug
-    assert comp["tds_deducted"] < Decimal("10000.00")
+    # Recurring 100k/mo = 12L (0 tax via 87A), plus 2L one-time bonus -> 14L gross (13.25L taxable) -> 100% of bonus incremental tax withheld in bonus month
+    assert comp["tds_deducted"] == Decimal("81900.00")
 
     # 3. PT: Maharashtra female <= 25,000 is Rs 0; unmapped state is Rs 0 (not KA 200)
     assert PayrollService.calculate_professional_tax(Decimal("24000.00"), "Maharashtra", 4, gender="female") == Decimal("0.00")

@@ -1116,7 +1116,7 @@ class ScheduleIIIService:
                     "current_assets": {
                         "trade_receivables": float(comp["trade_receivables"]),
                         "cash_and_bank": float(comp["cash_and_bank"]),
-                        "short_term_loans": float(comp["loans_and_advances"]),
+                        "short_term_loans": 0.0,
                         "other_current_assets": float(comp["other_current_assets"]),
                         "total": float(comp["total_current_assets"])
                     },
@@ -1857,7 +1857,7 @@ class ScheduleIIIService:
 
         draw_note_header("Note - 17: EMPLOYEE BENEFITS EXPENSES")
         c.setFont(font_norm, 8)
-        c.drawString(ml + 8, cy, "Salaries, Wages & Allowances")
+        c.drawString(ml + 8, cy, "Salaries, Wages, Employer PF/ESIC & Allowances")
         c.drawRightString(mr - 6, cy, fmt(employee_benefits))
         cy -= 12
         c.drawString(ml + 8, cy, "Staff Welfare & Insurance")

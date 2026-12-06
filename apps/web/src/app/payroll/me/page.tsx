@@ -59,7 +59,15 @@ export default function EmployeeSelfServicePage() {
   const [decMetro, setDecMetro] = useState(false);
   const [proofUploading, setProofUploading] = useState(false);
   const [proofPath, setProofPath] = useState<string | null>(null);
+  const [declStatus, setDeclStatus] = useState<string | null>(null);
+  const [verified80cAmt, setVerified80cAmt] = useState<number>(0);
   const [submittingDec, setSubmittingDec] = useState(false);
+
+  const [leaveStart, setLeaveStart] = useState('');
+  const [leaveEnd, setLeaveEnd] = useState('');
+  const [leaveDays, setLeaveDays] = useState('1');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [submittingLeave, setSubmittingLeave] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,6 +88,20 @@ export default function EmployeeSelfServicePage() {
           setTaxRegime(e.tax_regime || 'new_115bac');
           setUanNumber(e.uan_number || '');
           setEsicNumber(e.esic_number || '');
+        }
+        const decls = Array.isArray(profile?.tax_declarations) ? profile.tax_declarations : [];
+        if (decls.length > 0) {
+          const d = decls[0];
+          setDecFy(d.fiscal_year || '2026-27');
+          setDec80cLic(String(Number(d.sec_80c_lic || 0)));
+          setDec80cPpf(String(Number(d.sec_80c_ppf || 0)));
+          setDec80d(String(Number(d.sec_80d_self_family || 0)));
+          setDec24b(String(Number(d.sec_24b_home_loan_interest || 0)));
+          setDecRent(String(Number(d.annual_rent_paid || 0)));
+          setDecLandlordPan(d.landlord_pan || '');
+          setDecMetro(Boolean(d.is_metro_city));
+          setDeclStatus(d.verification_status || 'submitted');
+          setVerified80cAmt(Number(d.sec_80c_total_verified || 0));
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Failed to load employee portal';
@@ -346,7 +368,18 @@ export default function EmployeeSelfServicePage() {
               </form>
 
               <form onSubmit={submitTaxDeclaration} className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
-                <h2 className="text-base font-semibold text-white">Chapter VI-A Investment &amp; HRA Declaration</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-white">Chapter VI-A Investment &amp; HRA Declaration</h2>
+                  {declStatus && (
+                    <span className={`rounded-full px-3 py-1 text-xs font-medium uppercase ${
+                      declStatus === 'verified' ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-700/50'
+                        : declStatus === 'rejected' ? 'bg-rose-950/60 text-rose-300 border border-rose-700/50'
+                        : 'bg-amber-950/60 text-amber-300 border border-amber-700/50'
+                    }`}>
+                      {declStatus} · Verified 80C: ₹{verified80cAmt.toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">Fiscal Year</label>
@@ -403,6 +436,58 @@ export default function EmployeeSelfServicePage() {
                   className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" /> {submittingDec ? 'Submitting...' : 'Submit Declaration'}
+                </button>
+              </form>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSubmittingLeave(true);
+                  try {
+                    await fetchApi('/api/v1/payroll/ess/leave-requests', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        leave_type: 'lop',
+                        start_date: leaveStart,
+                        end_date: leaveEnd,
+                        days: Number(leaveDays || 1),
+                        is_lop: true,
+                        reason: leaveReason || undefined,
+                      }),
+                    });
+                    showToast('Leave / LOP request submitted for HR approval', 'success');
+                    setLeaveStart('');
+                    setLeaveEnd('');
+                    setLeaveReason('');
+                  } catch (err: unknown) {
+                    showToast(err instanceof Error ? err.message : 'Leave request failed', 'error');
+                  } finally {
+                    setSubmittingLeave(false);
+                  }
+                }}
+                className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4"
+              >
+                <h2 className="text-base font-semibold text-white">Apply for Leave / LOP</h2>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Start Date</label>
+                    <input required type="date" value={leaveStart} onChange={(e) => setLeaveStart(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">End Date</label>
+                    <input required type="date" value={leaveEnd} onChange={(e) => setLeaveEnd(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Days</label>
+                    <input required type="number" min={0.5} max={31} step="0.5" value={leaveDays} onChange={(e) => setLeaveDays(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Reason</label>
+                    <input placeholder="Optional note" value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                </div>
+                <button disabled={submittingLeave} type="submit" className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50">
+                  {submittingLeave ? 'Submitting...' : 'Submit Leave Request'}
                 </button>
               </form>
             </>

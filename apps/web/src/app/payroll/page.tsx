@@ -69,11 +69,11 @@ export default function PayrollPage() {
     loadAll();
   }, [loadAll]);
 
-  const handleCreateRun = async (month: number, year: number) => {
+  const handleCreateRun = async (month: number, year: number, runType = 'regular') => {
     try {
       const created = await fetchApi('/api/v1/payroll/runs', {
         method: 'POST',
-        body: JSON.stringify({ month, year }),
+        body: JSON.stringify({ month, year, run_type: runType }),
       });
       await fetchApi(`/api/v1/payroll/runs/${created.id}/calculate`, { method: 'POST' });
       showToast('Payroll run created & calculated', 'success');

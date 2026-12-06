@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func
 from sqlalchemy.orm import selectinload
 
-from app.models.payroll import Employee, SalaryStructure, PayrollRun, Payslip, EmployeeTaxDeclaration, Contractor, ContractorPayment
+from app.models.payroll import Employee, SalaryStructure, PayrollRun, Payslip, EmployeeTaxDeclaration, Contractor, ContractorPayment, LeaveRequest, SalaryAdvance
 from app.models.tenant import Tenant
 from app.models.ledger import ChartOfAccounts, JournalEntry, JournalLine
 from app.models.tds import TDSDeduction
@@ -257,6 +257,41 @@ class PayrollService:
             return Decimal("0.00")
 
     @staticmethod
+    def calculate_fnf_settlement(
+        employee: Employee,
+        structure: SalaryStructure,
+        exit_date: date,
+        unavailed_leave_days: Decimal = Decimal("0.00"),
+        notice_recovery_days: Decimal = Decimal("0.00"),
+        outstanding_advance_balance: Decimal = Decimal("0.00"),
+    ) -> Dict[str, Any]:
+        """Computes Full & Final (F&F) Gratuity (15/26, >=5 yrs), Leave Encashment, and Notice Recovery."""
+        doj = employee.date_of_joining or exit_date
+        completed_years = max(0, (exit_date - doj).days // 365)
+        m_basic = Decimal(str(structure.monthly_basic or 0))
+        m_da = Decimal(str(structure.monthly_da or 0))
+        m_gross = Decimal(str(structure.monthly_gross or 0))
+
+        gratuity = (
+            round_curr(((m_basic + m_da) * Decimal("15") / Decimal("26")) * Decimal(str(completed_years)))
+            if completed_years >= 5
+            else Decimal("0.00")
+        )
+        gratuity_exempt = min(gratuity, Decimal("2000000.00"))
+        leave_encashment = round_curr(max(Decimal("0.00"), unavailed_leave_days) * (m_basic / Decimal("26")))
+        notice_recovery = round_curr(max(Decimal("0.00"), notice_recovery_days) * (m_gross / Decimal("30")))
+        net_adj = gratuity + leave_encashment - notice_recovery - max(Decimal("0.00"), outstanding_advance_balance)
+        return {
+            "completed_years_service": completed_years,
+            "gratuity_amount": gratuity,
+            "gratuity_tax_exempt": gratuity_exempt,
+            "leave_encashment_amount": leave_encashment,
+            "notice_recovery_amount": notice_recovery,
+            "outstanding_advance_balance": round_curr(outstanding_advance_balance),
+            "net_fnf_settlement_adjustment": round_curr(net_adj),
+        }
+
+    @staticmethod
     def calculate_employee_payslip(
         employee: Employee,
         structure: SalaryStructure,
@@ -268,7 +303,11 @@ class PayrollService:
         tax_declaration: Optional[EmployeeTaxDeclaration] = None,
         bonus_or_arrears: Decimal = Decimal("0.00"),
         reimbursement_amount: Decimal = Decimal("0.00"),
-        is_final_settlement: bool = False
+        is_final_settlement: bool = False,
+        gratuity_amount: Decimal = Decimal("0.00"),
+        leave_encashment_amount: Decimal = Decimal("0.00"),
+        advance_emi_deducted: Decimal = Decimal("0.00"),
+        notice_recovery_amount: Decimal = Decimal("0.00"),
     ) -> Dict[str, Decimal]:
         """
         Calculates itemized payslip components with proration, EPF, ESI, PT, and Section 192 TDS.
@@ -367,9 +406,14 @@ class PayrollService:
 
         # 6. Deductions & Net Pay
         lwf = Decimal("0.00")
-        other_deductions = Decimal("0.00")
+        adv_emi = round_curr(Decimal(str(advance_emi_deducted or "0.00")))
+        notice_rec = round_curr(Decimal(str(notice_recovery_amount or "0.00")))
+        grat_amt = round_curr(Decimal(str(gratuity_amount or "0.00")))
+        leave_enc = round_curr(Decimal(str(leave_encashment_amount or "0.00")))
+
+        other_deductions = adv_emi + notice_rec
         total_deductions = emp_pf + emp_esi + pt + monthly_tds + lwf + other_deductions
-        net_salary = gross_earnings - total_deductions + reimb_val
+        net_salary = gross_earnings - total_deductions + reimb_val + grat_amt + leave_enc
 
         return {
             "basic_earned": basic_earned,
@@ -380,6 +424,10 @@ class PayrollService:
             "bonus_or_arrears": bonus_val,
             "reimbursement_amount": reimb_val,
             "is_final_settlement": is_final_settlement,
+            "gratuity_amount": grat_amt,
+            "leave_encashment_amount": leave_enc,
+            "advance_emi_deducted": adv_emi,
+            "notice_recovery_amount": notice_rec,
             "gross_earnings": gross_earnings,
             "employee_pf": emp_pf,
             "employee_esi": emp_esi,
@@ -478,6 +526,40 @@ class PayrollService:
                 if td.employee_id not in tax_decl_by_emp:
                     tax_decl_by_emp[td.employee_id] = td
 
+        month_start = date(run.year, run.month, 1)
+        month_end = date(run.year, run.month, total_days)
+        leave_lop_by_emp: Dict[uuid.UUID, Decimal] = {}
+        advances_by_emp: Dict[uuid.UUID, Decimal] = {}
+        if emp_ids:
+            all_leaves = (await session.execute(
+                select(LeaveRequest).where(
+                    and_(
+                        LeaveRequest.tenant_id == run.tenant_id,
+                        LeaveRequest.employee_id.in_(emp_ids),
+                        LeaveRequest.status == "approved",
+                        LeaveRequest.is_lop == True,
+                        LeaveRequest.start_date <= month_end,
+                        LeaveRequest.end_date >= month_start,
+                    )
+                )
+            )).scalars().all()
+            for lv in all_leaves:
+                leave_lop_by_emp[lv.employee_id] = leave_lop_by_emp.get(lv.employee_id, Decimal("0.00")) + Decimal(str(lv.days or 0))
+
+            all_advances = (await session.execute(
+                select(SalaryAdvance).where(
+                    and_(
+                        SalaryAdvance.tenant_id == run.tenant_id,
+                        SalaryAdvance.employee_id.in_(emp_ids),
+                        SalaryAdvance.status == "active",
+                        SalaryAdvance.remaining_balance > Decimal("0.00"),
+                    )
+                )
+            )).scalars().all()
+            for adv in all_advances:
+                emi = min(Decimal(str(adv.monthly_emi)), Decimal(str(adv.remaining_balance)))
+                advances_by_emp[adv.employee_id] = advances_by_emp.get(adv.employee_id, Decimal("0.00")) + emi
+
         for emp in employees:
             structure = structures_by_emp.get(emp.id)
             if not structure:
@@ -487,14 +569,14 @@ class PayrollService:
 
             # Preserve previously entered LOP, bonus, reimbursement, and F&F flags
             adj = prior_adjustments.get(emp.id, {})
-            lop_days = adj.get("loss_of_pay_days", Decimal("0.00"))
+            lop_days = adj.get("loss_of_pay_days", leave_lop_by_emp.get(emp.id, Decimal("0.00")))
+            if lop_days == Decimal("0.00") and emp.id in leave_lop_by_emp:
+                lop_days = leave_lop_by_emp[emp.id]
             bonus_amt = adj.get("bonus_or_arrears", Decimal("0.00"))
             reimb_amt = adj.get("reimbursement_amount", Decimal("0.00"))
-            is_fnf = adj.get("is_final_settlement", False)
+            is_fnf = adj.get("is_final_settlement", False) or (getattr(run, "run_type", "regular") == "fnf")
 
             # Mid-month joiner / exit proration
-            month_start = date(run.year, run.month, 1)
-            month_end = date(run.year, run.month, total_days)
             if emp.date_of_joining and emp.date_of_joining > month_end:
                 continue
             if emp.date_of_exit and emp.date_of_exit < month_start:
@@ -504,6 +586,16 @@ class PayrollService:
             eligible_days = Decimal(str(max(0, (eff_end - eff_start).days + 1)))
 
             paid_days = max(Decimal("0.00"), eligible_days - lop_days)
+            grat_amt = Decimal("0.00")
+            if is_fnf:
+                fnf_calc = PayrollService.calculate_fnf_settlement(
+                    employee=emp,
+                    structure=structure,
+                    exit_date=emp.date_of_exit or month_end,
+                )
+                grat_amt = fnf_calc["gratuity_amount"]
+
+            adv_emi = round_curr(advances_by_emp.get(emp.id, Decimal("0.00")))
             comp = PayrollService.calculate_employee_payslip(
                 employee=emp,
                 structure=structure,
@@ -516,6 +608,8 @@ class PayrollService:
                 bonus_or_arrears=bonus_amt,
                 reimbursement_amount=reimb_amt,
                 is_final_settlement=is_fnf,
+                gratuity_amount=grat_amt,
+                advance_emi_deducted=adv_emi,
             )
 
             payslip = Payslip(
@@ -535,6 +629,10 @@ class PayrollService:
                 bonus_or_arrears=comp["bonus_or_arrears"],
                 reimbursement_amount=comp.get("reimbursement_amount", reimb_amt),
                 is_final_settlement=comp.get("is_final_settlement", is_fnf),
+                gratuity_amount=comp.get("gratuity_amount", Decimal("0.00")),
+                leave_encashment_amount=comp.get("leave_encashment_amount", Decimal("0.00")),
+                advance_emi_deducted=comp.get("advance_emi_deducted", Decimal("0.00")),
+                notice_recovery_amount=comp.get("notice_recovery_amount", Decimal("0.00")),
                 gross_earnings=comp["gross_earnings"],
                 employee_pf=comp["employee_pf"],
                 employee_esi=comp["employee_esi"],
@@ -648,6 +746,10 @@ class PayrollService:
 
         sum_gross = sum(p.gross_earnings for p in payslips)
         sum_reimb = sum((getattr(p, "reimbursement_amount", None) or Decimal("0.00")) for p in payslips)
+        sum_gratuity = sum((getattr(p, "gratuity_amount", None) or Decimal("0.00")) for p in payslips)
+        sum_leave_enc = sum((getattr(p, "leave_encashment_amount", None) or Decimal("0.00")) for p in payslips)
+        sum_adv_emi = sum((getattr(p, "advance_emi_deducted", None) or Decimal("0.00")) for p in payslips)
+        sum_notice_rec = sum((getattr(p, "notice_recovery_amount", None) or Decimal("0.00")) for p in payslips)
         sum_net = sum(p.net_salary for p in payslips)
         sum_emp_pf = sum(p.employee_pf for p in payslips)
         sum_empr_pf = sum(p.employer_pf + p.employer_eps + p.employer_edli for p in payslips)
@@ -801,6 +903,64 @@ class PayrollService:
                 credit_amount=sum_tds,
                 description=f"TDS u/s 192 Withheld for {run.run_number}"
             ))
+
+        if (sum_gratuity + sum_leave_enc) > Decimal("0.00"):
+            lines.append(JournalLine(
+                id=uuid.uuid4(),
+                journal_entry_id=entry.id,
+                tenant_id=tenant_id,
+                account_id=exp_salaries.id,
+                debit_amount=sum_gratuity + sum_leave_enc,
+                credit_amount=Decimal("0.00"),
+                description=f"F&F Gratuity & Leave Encashment for {run.run_number}",
+            ))
+
+        if sum_notice_rec > Decimal("0.00"):
+            lines.append(JournalLine(
+                id=uuid.uuid4(),
+                journal_entry_id=entry.id,
+                tenant_id=tenant_id,
+                account_id=exp_salaries.id,
+                debit_amount=Decimal("0.00"),
+                credit_amount=sum_notice_rec,
+                description=f"F&F Notice Period Recovery for {run.run_number}",
+            ))
+
+        if sum_adv_emi > Decimal("0.00"):
+            acc_adv = await LedgerService.ensure_account(
+                session, tenant_id, "1045", "Employee Salary Advances", "asset", "current_asset", "debit"
+            )
+            lines.append(JournalLine(
+                id=uuid.uuid4(),
+                journal_entry_id=entry.id,
+                tenant_id=tenant_id,
+                account_id=acc_adv.id,
+                debit_amount=Decimal("0.00"),
+                credit_amount=sum_adv_emi,
+                description=f"Salary Advance EMI Recovery for {run.run_number}",
+            ))
+            for p in payslips:
+                emi_amt = Decimal(str(getattr(p, "advance_emi_deducted", 0) or 0))
+                if emi_amt > Decimal("0.00"):
+                    adv_rows = (await session.execute(
+                        select(SalaryAdvance).where(
+                            and_(
+                                SalaryAdvance.tenant_id == tenant_id,
+                                SalaryAdvance.employee_id == p.employee_id,
+                                SalaryAdvance.status == "active",
+                            )
+                        ).order_by(SalaryAdvance.created_at.asc())
+                    )).scalars().all()
+                    rem_to_apply = emi_amt
+                    for adv in adv_rows:
+                        if rem_to_apply <= Decimal("0.00"):
+                            break
+                        deduct = min(rem_to_apply, Decimal(str(adv.remaining_balance)))
+                        adv.remaining_balance = Decimal(str(adv.remaining_balance)) - deduct
+                        if adv.remaining_balance <= Decimal("0.00"):
+                            adv.remaining_balance = Decimal("0.00")
+                            adv.status = "closed"
+                        rem_to_apply -= deduct
 
         # Enforce strict double-entry balance invariant
         total_debits = sum(line.debit_amount for line in lines)

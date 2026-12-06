@@ -61,6 +61,7 @@ export interface WizardPayslip {
 export interface WizardPayrollRun {
   id: string;
   run_number: string;
+  run_type?: string;
   month: number;
   year: number;
   fiscal_year: string;
@@ -81,7 +82,7 @@ interface Props {
   activeRun: WizardPayrollRun | null;
   onSelectRun: (runId: string) => Promise<void>;
   onRefresh: () => Promise<void>;
-  onCreateRun: (month: number, year: number) => Promise<void>;
+  onCreateRun: (month: number, year: number, runType?: string) => Promise<void>;
   onNavigatePeople: () => void;
 }
 
@@ -142,6 +143,7 @@ export function PayrollRunWizard({
   const now = new Date();
   const [newMonth, setNewMonth] = useState(now.getMonth() + 1);
   const [newYear, setNewYear] = useState(now.getFullYear());
+  const [newRunType, setNewRunType] = useState<'regular' | 'off_cycle' | 'fnf' | 'bonus'>('regular');
 
   // Pre-flight readiness check (Ergonomic Rule #2)
   const incompleteEmployees = employees.filter(
@@ -471,9 +473,20 @@ export function PayrollRunWizard({
                 onChange={(e) => setNewYear(Number(e.target.value))}
                 className="min-h-11 w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white"
               />
+              <select
+                aria-label="New run type"
+                value={newRunType}
+                onChange={(e) => setNewRunType(e.target.value as 'regular' | 'off_cycle' | 'fnf' | 'bonus')}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white"
+              >
+                <option value="regular">Regular</option>
+                <option value="off_cycle">Off-Cycle</option>
+                <option value="fnf">F&amp;F Settlement</option>
+                <option value="bonus">Bonus</option>
+              </select>
               <button
                 onClick={async () => {
-                  await onCreateRun(newMonth, newYear);
+                  await onCreateRun(newMonth, newYear, newRunType);
                   setShowNewRunForm(false);
                 }}
                 className="min-h-11 rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-500"

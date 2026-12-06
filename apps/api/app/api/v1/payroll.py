@@ -10,8 +10,8 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_db, get_current_user, get_current_tenant
 from app.models.tenant import User, Tenant, TenantUser, TenantInvitation
-from app.models.payroll import Employee, SalaryStructure, PayrollRun, Payslip, EmployeeTaxDeclaration, Contractor, ContractorPayment
-from app.models.ledger import JournalEntry
+from app.models.payroll import Employee, SalaryStructure, PayrollRun, Payslip, EmployeeTaxDeclaration, Contractor, ContractorPayment, LeaveRequest, SalaryAdvance
+from app.models.ledger import JournalEntry, JournalLine
 from app.schemas.payroll import (
     EmployeeCreate, EmployeeUpdate, EmployeeResponse,
     SalaryStructureCreate, SalaryStructureResponse,
@@ -25,9 +25,13 @@ from app.schemas.payroll import (
     ContractorCreate, ContractorUpdate, ContractorResponse,
     ContractorPaymentCreate, ContractorPaymentResponse,
     ContractorPaymentStrikeOffRequest, ContractorPaymentStrikeOffResponse,
-    Form16AResponse, QuickContractorPaymentRequest
+    Form16AResponse, QuickContractorPaymentRequest,
+    LeaveRequestCreate, LeaveRequestResponse,
+    SalaryAdvanceCreate, SalaryAdvanceResponse,
+    FnFPreviewRequest, FnFPreviewResponse,
 )
 from app.services.payroll_service import PayrollService
+from app.services.ledger_service import LedgerService
 from app.services.pdf_service import PDFService
 from app.services.tds_service import TDSService
 from app.services.payout_adapter import RazorpayXPayoutAdapter, BankCMSAdapter, PayoutRecipient
@@ -302,20 +306,22 @@ async def initialize_payroll_run(
     ctx: IAMContext = Depends(require_payroll_maker),
     db: AsyncSession = Depends(get_db)
 ):
-    """Initialize a new monthly payroll run batch."""
-    # Check duplicate run for month/year
-    dup_stmt = select(PayrollRun).where(
-        and_(
-            PayrollRun.tenant_id == ctx.tenant.id,
-            PayrollRun.month == payload.month,
-            PayrollRun.year == payload.year
+    """Initialize a new monthly or off-cycle/F&F/bonus payroll run batch."""
+    run_type = getattr(payload, "run_type", "regular") or "regular"
+    if run_type == "regular":
+        dup_stmt = select(PayrollRun).where(
+            and_(
+                PayrollRun.tenant_id == ctx.tenant.id,
+                PayrollRun.month == payload.month,
+                PayrollRun.year == payload.year,
+                PayrollRun.run_type == "regular",
+            )
         )
-    )
-    if (await db.execute(dup_stmt)).scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Payroll run for month {payload.month}/{payload.year} already exists."
-        )
+        if (await db.execute(dup_stmt)).scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Regular payroll run for month {payload.month}/{payload.year} already exists."
+            )
 
     # Determine fiscal year label
     if payload.month >= 4:
@@ -323,12 +329,17 @@ async def initialize_payroll_run(
     else:
         fy_label = f"{payload.year - 1}-{payload.year}"
 
-    run_number = f"PR-{payload.year}-{payload.month:02d}"
+    run_number = (
+        f"PR-{payload.year}-{payload.month:02d}"
+        if run_type == "regular"
+        else f"PR-{payload.year}-{payload.month:02d}-{run_type.upper()[:3]}-{uuid.uuid4().hex[:4].upper()}"
+    )
 
     run = PayrollRun(
         id=uuid.uuid4(),
         tenant_id=ctx.tenant.id,
         run_number=run_number,
+        run_type=run_type,
         month=payload.month,
         year=payload.year,
         fiscal_year=payload.fiscal_year or fy_label,
@@ -2225,3 +2236,193 @@ async def import_payroll_adjustments_csv(
     run.total_pt = sum(s.professional_tax for s in run.payslips)
     await db.commit()
     return {"updated_count": updated, "skipped_codes": skipped}
+
+
+# ============================================================================
+# SPRINT P3: LEAVE/LOP SYNC, SALARY ADVANCES & F&F SETTLEMENT
+# ============================================================================
+
+@router.post("/ess/leave-requests", response_model=LeaveRequestResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_employee)])
+async def submit_leave_request(
+    payload: LeaveRequestCreate,
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """Submits a leave / LOP request (employee self-service or HR on behalf of employee)."""
+    emp_id = payload.employee_id
+    if ctx.role == "employee" or not emp_id:
+        emp = (await db.execute(
+            select(Employee).where(and_(Employee.email == ctx.user.email.lower(), Employee.tenant_id == ctx.tenant.id))
+        )).scalar_one_or_none()
+        if not emp:
+            raise HTTPException(status_code=404, detail="No employee profile linked to your email.")
+        emp_id = emp.id
+
+    lv = LeaveRequest(
+        id=uuid.uuid4(),
+        tenant_id=ctx.tenant.id,
+        employee_id=emp_id,
+        leave_type=payload.leave_type,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        days=payload.days,
+        is_lop=payload.is_lop,
+        status="pending",
+        reason=payload.reason,
+    )
+    db.add(lv)
+    await db.commit()
+    await db.refresh(lv)
+    return lv
+
+
+@router.get("/leave-requests", response_model=List[LeaveRequestResponse], dependencies=[Depends(require_payroll_maker)])
+async def list_leave_requests(
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Lists all leave / LOP requests for the active tenant."""
+    rows = (await db.execute(
+        select(LeaveRequest).where(LeaveRequest.tenant_id == ctx.tenant.id).order_by(LeaveRequest.created_at.desc())
+    )).scalars().all()
+    return rows
+
+
+@router.patch("/leave-requests/{leave_id}/decide", response_model=LeaveRequestResponse, dependencies=[Depends(require_payroll_maker)])
+async def decide_leave_request(
+    leave_id: uuid.UUID,
+    decision: str = Query(..., pattern="^(approved|rejected)$"),
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Approves or rejects a leave request; approved LOP days sync automatically into payroll calculation."""
+    lv = (await db.execute(
+        select(LeaveRequest).where(and_(LeaveRequest.id == leave_id, LeaveRequest.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not lv:
+        raise HTTPException(status_code=404, detail="Leave request not found.")
+    lv.status = decision
+    lv.approved_by = ctx.user.id
+    await db.commit()
+    await db.refresh(lv)
+    return lv
+
+
+@router.post("/advances", response_model=SalaryAdvanceResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_owner)])
+async def issue_salary_advance(
+    payload: SalaryAdvanceCreate,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Issues an employee salary advance and posts Dr 1045 Employee Salary Advances / Cr 1010 Bank."""
+    emp = (await db.execute(
+        select(Employee).where(and_(Employee.id == payload.employee_id, Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found.")
+
+    acc_adv = await LedgerService.ensure_account(
+        db, ctx.tenant.id, "1045", "Employee Salary Advances", "asset", "current_asset", "debit"
+    )
+    acc_bank = await LedgerService.ensure_account(
+        db, ctx.tenant.id, payload.bank_account_code, "Bank Current Account", "asset", "bank", "debit"
+    )
+    adv_num = f"ADV-{emp.employee_code}-{uuid.uuid4().hex[:4].upper()}"
+    adv_id = uuid.uuid4()
+    entry = JournalEntry(
+        id=uuid.uuid4(),
+        tenant_id=ctx.tenant.id,
+        entry_number=f"JV-{adv_num}",
+        entry_date=date.today(),
+        reference_type="salary_advance",
+        reference_id=adv_id,
+        narration=f"Salary Advance issued to {emp.full_name} ({adv_num})",
+        status="posted",
+        is_posted=True,
+        created_by=ctx.user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    db.add_all([
+        JournalLine(
+            id=uuid.uuid4(),
+            journal_entry_id=entry.id,
+            tenant_id=ctx.tenant.id,
+            account_id=acc_adv.id,
+            debit_amount=payload.principal_amount,
+            credit_amount=Decimal("0.00"),
+            description=f"Salary Advance Principal ({emp.full_name})",
+        ),
+        JournalLine(
+            id=uuid.uuid4(),
+            journal_entry_id=entry.id,
+            tenant_id=ctx.tenant.id,
+            account_id=acc_bank.id,
+            debit_amount=Decimal("0.00"),
+            credit_amount=payload.principal_amount,
+            description=f"Salary Advance Disbursement ({emp.full_name})",
+        ),
+    ])
+
+    adv = SalaryAdvance(
+        id=adv_id,
+        tenant_id=ctx.tenant.id,
+        employee_id=emp.id,
+        advance_number=adv_num,
+        principal_amount=payload.principal_amount,
+        monthly_emi=payload.monthly_emi,
+        remaining_balance=payload.principal_amount,
+        status="active",
+        disbursement_journal_id=entry.id,
+    )
+    db.add(adv)
+    await db.commit()
+    await db.refresh(adv)
+    return adv
+
+
+@router.get("/advances", response_model=List[SalaryAdvanceResponse], dependencies=[Depends(require_ca_or_owner)])
+async def list_salary_advances(
+    ctx: IAMContext = Depends(require_ca_or_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Lists all employee salary advances and remaining EMI balances."""
+    return (await db.execute(
+        select(SalaryAdvance).where(SalaryAdvance.tenant_id == ctx.tenant.id).order_by(SalaryAdvance.created_at.desc())
+    )).scalars().all()
+
+
+@router.post("/employees/{employee_id}/fnf-preview", response_model=FnFPreviewResponse, dependencies=[Depends(require_payroll_maker)])
+async def preview_employee_fnf_settlement(
+    employee_id: uuid.UUID,
+    payload: FnFPreviewRequest,
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """Computes Full & Final settlement preview (Gratuity 15/26, Leave Encashment, Notice Recovery, Advances)."""
+    emp = (await db.execute(
+        select(Employee).options(selectinload(Employee.salary_structures))
+        .where(and_(Employee.id == employee_id, Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found.")
+    struct = emp.active_salary_structure
+    if not struct:
+        raise HTTPException(status_code=400, detail="Employee has no active salary structure.")
+
+    adv_rows = (await db.execute(
+        select(SalaryAdvance).where(
+            and_(SalaryAdvance.tenant_id == ctx.tenant.id, SalaryAdvance.employee_id == emp.id, SalaryAdvance.status == "active")
+        )
+    )).scalars().all()
+    outstanding_adv = sum(Decimal(str(a.remaining_balance or 0)) for a in adv_rows)
+    res = PayrollService.calculate_fnf_settlement(
+        employee=emp,
+        structure=struct,
+        exit_date=payload.exit_date,
+        unavailed_leave_days=payload.unavailed_leave_days,
+        notice_recovery_days=payload.notice_recovery_days,
+        outstanding_advance_balance=outstanding_adv,
+    )
+    return {"employee_id": emp.id, **res}

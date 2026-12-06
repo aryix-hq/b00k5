@@ -130,6 +130,10 @@ class PayslipResponse(BaseModel):
     other_deductions: Decimal
     reimbursement_amount: Decimal = Decimal("0.00")
     is_final_settlement: bool = False
+    gratuity_amount: Decimal = Decimal("0.00")
+    leave_encashment_amount: Decimal = Decimal("0.00")
+    advance_emi_deducted: Decimal = Decimal("0.00")
+    notice_recovery_amount: Decimal = Decimal("0.00")
     total_deductions: Decimal
     net_salary: Decimal
 
@@ -159,12 +163,14 @@ class PayrollRunCreate(BaseModel):
     month: int = Field(..., ge=1, le=12)
     year: int = Field(..., ge=2020)
     fiscal_year: Optional[str] = None
+    run_type: str = Field("regular", pattern="^(regular|off_cycle|fnf|bonus)$")
 
 
 class PayrollRunResponse(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID
     run_number: str
+    run_type: str = "regular"
     month: int
     year: int
     fiscal_year: str
@@ -468,6 +474,71 @@ class ContractorPaymentStrikeOffResponse(BaseModel):
     cancellation_reason: Optional[str] = None
     reversal_accrual_entry: Optional[str] = None
     reversal_disbursement_entry: Optional[str] = None
+
+
+class LeaveRequestCreate(BaseModel):
+    employee_id: Optional[uuid.UUID] = None
+    leave_type: str = Field("lop", pattern="^(lop|casual|sick|earned)$")
+    start_date: date
+    end_date: date
+    days: Decimal = Field(..., gt=0, le=31)
+    is_lop: bool = True
+    reason: Optional[str] = None
+
+
+class LeaveRequestResponse(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    employee_id: uuid.UUID
+    leave_type: str
+    start_date: date
+    end_date: date
+    days: Decimal
+    is_lop: bool
+    status: str
+    reason: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SalaryAdvanceCreate(BaseModel):
+    employee_id: uuid.UUID
+    principal_amount: Decimal = Field(..., gt=0)
+    monthly_emi: Decimal = Field(..., gt=0)
+    bank_account_code: str = "1010"
+
+
+class SalaryAdvanceResponse(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    employee_id: uuid.UUID
+    advance_number: str
+    principal_amount: Decimal
+    monthly_emi: Decimal
+    remaining_balance: Decimal
+    status: str
+    disbursement_journal_id: Optional[uuid.UUID] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class FnFPreviewRequest(BaseModel):
+    exit_date: date
+    unavailed_leave_days: Decimal = Field(Decimal("0.00"), ge=0)
+    notice_recovery_days: Decimal = Field(Decimal("0.00"), ge=0)
+
+
+class FnFPreviewResponse(BaseModel):
+    employee_id: uuid.UUID
+    completed_years_service: int
+    gratuity_amount: Decimal
+    gratuity_tax_exempt: Decimal
+    leave_encashment_amount: Decimal
+    notice_recovery_amount: Decimal
+    outstanding_advance_balance: Decimal
+    net_fnf_settlement_adjustment: Decimal
 
 
 

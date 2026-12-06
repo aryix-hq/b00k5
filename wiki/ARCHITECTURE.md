@@ -262,6 +262,11 @@ flowchart TD
 - `POST /employees/{employee_id}/verify-bank`
 - `POST /contractors/{contractor_id}/verify-bank`
 - `POST /runs/{run_id}/import-adjustments-csv`
+- `POST /ess/leave-requests`
+- `GET /leave-requests`
+- `PATCH /leave-requests/{leave_id}/decide`
+- `POST /advances`
+- `POST /employees/{employee_id}/fnf-preview`
 - `POST /webhooks/razorpayx`
 - `GET /runs/{run_id}/export/bank-cms`
 - `GET /runs/{run_id}/export/epfo-ecr`

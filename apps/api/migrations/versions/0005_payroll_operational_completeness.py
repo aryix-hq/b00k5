@@ -14,6 +14,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS run_type VARCHAR(20) NOT NULL DEFAULT 'regular'")
+    op.execute("ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS uq_tenant_payroll_period")
     op.execute("ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS uq_payroll_runs_tenant_month_year")
     op.execute("DROP INDEX IF EXISTS uq_payroll_runs_tenant_month_year")
     op.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_payroll_runs_regular_month ON payroll_runs (tenant_id, month, year) WHERE run_type = 'regular'")

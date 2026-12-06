@@ -31,6 +31,8 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
   const [doj, setDoj] = useState(() => new Date().toISOString().slice(0, 10));
   const [dob, setDob] = useState('1995-01-01');
   const [pan, setPan] = useState('');
+  const [uanNumber, setUanNumber] = useState('');
+  const [esicNumber, setEsicNumber] = useState('');
   const [taxRegime, setTaxRegime] = useState<'new_115bac' | 'old_regime'>('new_115bac');
   const [ptState, setPtState] = useState('Karnataka');
   const [isPfCapped, setIsPfCapped] = useState(true);
@@ -58,6 +60,8 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
     setDoj(new Date().toISOString().slice(0, 10));
     setDob('1995-01-01');
     setPan('');
+    setUanNumber('');
+    setEsicNumber('');
     setTaxRegime('new_115bac');
     setPtState('Karnataka');
     setIsPfCapped(true);
@@ -122,6 +126,8 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
             designation: designation.trim(),
             department: department.trim() || undefined,
             pan_number: pan.trim().toUpperCase(),
+            uan_number: uanNumber.trim() || undefined,
+            esic_number: esicNumber.trim() || undefined,
             bank_name: bankName.trim(),
             bank_account_number: bankAcc.trim(),
             bank_ifsc_code: bankIfsc.trim().toUpperCase(),
@@ -238,6 +244,14 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
               <div>
                 <label className="mb-1 block text-xs text-slate-400">Date of Birth</label>
                 <input required type="date" aria-label="Date of Birth" value={dob} onChange={(e) => setDob(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">UAN (12 digits, optional)</label>
+                <input maxLength={12} placeholder="EPFO UAN" value={uanNumber} onChange={(e) => setUanNumber(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">ESIC Number (optional)</label>
+                <input maxLength={17} placeholder="ESIC IP Number" value={esicNumber} onChange={(e) => setEsicNumber(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
             </div>
             <div className="flex flex-wrap gap-4 text-xs text-slate-300 pt-1">

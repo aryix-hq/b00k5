@@ -74,7 +74,11 @@ class EmployeeUpdate(BaseModel):
     department: Optional[str] = None
     designation: Optional[str] = None
     status: Optional[str] = None
+    date_of_birth: Optional[date] = None
     date_of_exit: Optional[date] = None
+    aadhaar_ref_id: Optional[str] = None
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_ifsc_code: Optional[str] = None
     bank_name: Optional[str] = None
@@ -215,11 +219,19 @@ class EmployeeOnboardingCompleteRequest(BaseModel):
     bank_ifsc_code: str = Field(..., min_length=11, max_length=11)
     tax_regime: str = "new_115bac"
     pt_state: str = "Karnataka"
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
+    aadhaar_ref_id: Optional[str] = None
     password: Optional[str] = Field(None, min_length=8)
 
 
 class ESSProfileUpdateRequest(BaseModel):
     phone: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
+    aadhaar_ref_id: Optional[str] = None
+    pt_state: Optional[str] = None
     bank_name: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_ifsc_code: Optional[str] = None

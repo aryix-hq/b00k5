@@ -31,6 +31,8 @@ interface EssEmployee {
   bank_account_number: string;
   bank_ifsc_code: string;
   tax_regime: string;
+  uan_number?: string;
+  esic_number?: string;
 }
 
 export default function EmployeeSelfServicePage() {
@@ -42,6 +44,8 @@ export default function EmployeeSelfServicePage() {
   const [bankAcc, setBankAcc] = useState('');
   const [bankIfsc, setBankIfsc] = useState('');
   const [taxRegime, setTaxRegime] = useState('new_115bac');
+  const [uanNumber, setUanNumber] = useState('');
+  const [esicNumber, setEsicNumber] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Chapter VI-A Tax Declaration state
@@ -51,6 +55,10 @@ export default function EmployeeSelfServicePage() {
   const [dec80d, setDec80d] = useState('0');
   const [dec24b, setDec24b] = useState('0');
   const [decRent, setDecRent] = useState('0');
+  const [decLandlordPan, setDecLandlordPan] = useState('');
+  const [decMetro, setDecMetro] = useState(false);
+  const [proofUploading, setProofUploading] = useState(false);
+  const [proofPath, setProofPath] = useState<string | null>(null);
   const [submittingDec, setSubmittingDec] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -70,6 +78,8 @@ export default function EmployeeSelfServicePage() {
           setBankAcc(e.bank_account_number || '');
           setBankIfsc(e.bank_ifsc_code || '');
           setTaxRegime(e.tax_regime || 'new_115bac');
+          setUanNumber(e.uan_number || '');
+          setEsicNumber(e.esic_number || '');
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Failed to load employee portal';
@@ -90,6 +100,8 @@ export default function EmployeeSelfServicePage() {
         method: 'PUT',
         body: JSON.stringify({
           phone,
+          uan_number: uanNumber || undefined,
+          esic_number: esicNumber || undefined,
           bank_name: bankName,
           bank_account_number: bankAcc,
           bank_ifsc_code: bankIfsc,
@@ -118,6 +130,8 @@ export default function EmployeeSelfServicePage() {
           sec_80d_self_family: Number(dec80d || 0),
           sec_24b_home_loan_interest: Number(dec24b || 0),
           annual_rent_paid: Number(decRent || 0),
+          landlord_pan: decLandlordPan.trim() ? decLandlordPan.trim().toUpperCase() : undefined,
+          is_metro_city: decMetro,
         }),
       });
       showToast('Chapter VI-A tax declaration submitted', 'success');
@@ -125,6 +139,42 @@ export default function EmployeeSelfServicePage() {
       showToast(err instanceof Error ? err.message : 'Submission failed', 'error');
     } finally {
       setSubmittingDec(false);
+    }
+  };
+
+  const downloadPayslipPdf = async (slip: EssPayslip) => {
+    try {
+      const res = await fetchRawApi(`/api/v1/payroll/payslips/${slip.id}/pdf`);
+      if (!res.ok) throw new Error('Payslip PDF unavailable');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slip.payslip_number}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Payslip download failed', 'error');
+    }
+  };
+
+  const uploadTaxProof = async (file: File) => {
+    setProofUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetchRawApi(`/api/v1/payroll/ess/tax-declarations/proofs?fiscal_year=${encodeURIComponent(decFy)}`, {
+        method: 'POST',
+        body: fd,
+      });
+      if (!res.ok) throw new Error('Proof upload failed');
+      const data = await res.json();
+      setProofPath(data.vault_path || file.name);
+      showToast('Tax proof uploaded to vault', 'success');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Proof upload failed', 'error');
+    } finally {
+      setProofUploading(false);
     }
   };
 
@@ -200,6 +250,12 @@ export default function EmployeeSelfServicePage() {
                         <p className="text-xs text-slate-400">
                           Gross: ₹{Number(p.gross_earnings || 0).toLocaleString('en-IN')} · TDS: ₹{Number(p.tds_deducted || 0).toLocaleString('en-IN')} · PF: ₹{Number(p.employee_pf || 0).toLocaleString('en-IN')}
                         </p>
+                        <button
+                          onClick={() => downloadPayslipPdf(p)}
+                          className="min-h-11 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-medium text-emerald-300 hover:bg-slate-800"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Download PDF
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -259,6 +315,26 @@ export default function EmployeeSelfServicePage() {
                       className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">UAN (12 digits)</label>
+                    <input
+                      maxLength={12}
+                      placeholder="EPFO UAN"
+                      value={uanNumber}
+                      onChange={(e) => setUanNumber(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">ESIC Number</label>
+                    <input
+                      maxLength={17}
+                      placeholder="ESIC IP Number"
+                      value={esicNumber}
+                      onChange={(e) => setEsicNumber(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
                 </div>
                 <button
                   disabled={saving}
@@ -295,6 +371,30 @@ export default function EmployeeSelfServicePage() {
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">Annual Rent Paid (₹)</label>
                     <input type="number" min={0} value={decRent} onChange={(e) => setDecRent(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Landlord PAN (if rent &gt; ₹1L/yr)</label>
+                    <input maxLength={10} placeholder="ABCDE1234F" value={decLandlordPan} onChange={(e) => setDecLandlordPan(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm font-mono text-white" />
+                  </div>
+                  <div className="flex items-end">
+                    <label className="min-h-11 inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input type="checkbox" checked={decMetro} onChange={(e) => setDecMetro(e.target.checked)} className="rounded border-slate-700" />
+                      Metro City (Mumbai / Delhi / Chennai / Kolkata — 50% HRA)
+                    </label>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Upload Investment / Rent Proof (PDF/JPG)</label>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      disabled={proofUploading}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadTaxProof(f);
+                      }}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
+                    />
+                    {proofPath && <p className="mt-1 text-[11px] text-emerald-400">Uploaded: {proofPath}</p>}
                   </div>
                 </div>
                 <button

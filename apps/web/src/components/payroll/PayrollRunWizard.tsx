@@ -684,6 +684,13 @@ export function PayrollRunWizard({
               <span className="text-sm font-medium text-emerald-200">Net Take-Home Pay</span>
               <span className="text-xl font-bold text-emerald-300">{fmtINR(drawerSlip.net_salary)}</span>
             </div>
+
+            <button
+              onClick={() => downloadFile(`/api/v1/payroll/payslips/${drawerSlip.id}/pdf`, `${drawerSlip.payslip_number}.pdf`)}
+              className="min-h-11 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-600/60 bg-emerald-950/30 text-sm font-medium text-emerald-300 hover:bg-emerald-950/60"
+            >
+              <Download className="h-4 w-4" /> Download Payslip PDF
+            </button>
           </div>
         </div>
       )}

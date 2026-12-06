@@ -85,6 +85,8 @@ export function PeopleDirectory({
   const [editBankAcc, setEditBankAcc] = useState('');
   const [editBankIfsc, setEditBankIfsc] = useState('');
   const [editRegime, setEditRegime] = useState('new_115bac');
+  const [editUan, setEditUan] = useState('');
+  const [editEsic, setEditEsic] = useState('');
   const [reviseCtc, setReviseCtc] = useState('');
 
   const loadPayments = async () => {
@@ -107,6 +109,8 @@ export function PeopleDirectory({
     setEditBankAcc(emp.bank_account_number || '');
     setEditBankIfsc(emp.bank_ifsc_code || '');
     setEditRegime(emp.tax_regime || 'new_115bac');
+    setEditUan((emp as WizardEmployee & { uan_number?: string }).uan_number || '');
+    setEditEsic((emp as WizardEmployee & { esic_number?: string }).esic_number || '');
     setReviseCtc('');
   };
 
@@ -123,6 +127,8 @@ export function PeopleDirectory({
           bank_account_number: editBankAcc || undefined,
           bank_ifsc_code: editBankIfsc ? editBankIfsc.toUpperCase() : undefined,
           tax_regime: editRegime,
+          uan_number: editUan || undefined,
+          esic_number: editEsic || undefined,
         }),
       });
       const ctcVal = Number(reviseCtc || 0);
@@ -350,7 +356,7 @@ export function PeopleDirectory({
                   </td>
                   <td className="px-4 py-3 text-sky-300">Contractor ({c.tds_section})</td>
                   <td className="px-4 py-3 font-mono text-xs text-slate-300">{c.pan_number}</td>
-                  <td className="px-4 py-3 text-xs text-emerald-400">Verified</td>
+                  <td className="px-4 py-3 text-xs text-slate-300 capitalize">{c.status || 'active'} · PAN {c.pan_number ? 'Set' : 'Missing'}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => downloadPdf(`/api/v1/payroll/contractors/${c.id}/form-16a/pdf`, `Form16A_${c.contractor_code}.pdf`)}
@@ -472,6 +478,16 @@ export function PeopleDirectory({
               <div>
                 <label className="mb-1 block text-xs text-slate-400">IFSC Code</label>
                 <input maxLength={11} value={editBankIfsc} onChange={(e) => setEditBankIfsc(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm font-mono text-white" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">UAN (12 digits)</label>
+                <input maxLength={12} value={editUan} onChange={(e) => setEditUan(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">ESIC Number</label>
+                <input maxLength={17} value={editEsic} onChange={(e) => setEditEsic(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
               </div>
             </div>
             <div>

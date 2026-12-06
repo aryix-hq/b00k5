@@ -3,6 +3,7 @@ from datetime import date, datetime
 from typing import Dict, Any, List, Optional, Tuple
 import hashlib
 import json
+import math
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func
@@ -26,121 +27,234 @@ def round_curr(val: Any) -> Decimal:
 class PayrollService:
 
     @staticmethod
+    def calculate_hra_exemption(
+        annual_basic: Decimal,
+        annual_hra_received: Decimal,
+        annual_rent_paid: Decimal,
+        is_metro_city: bool = False,
+    ) -> Decimal:
+        """Section 10(13A) HRA exemption: min(HRA received, Rent - 10% Basic, 50%/40% Basic)."""
+        if annual_rent_paid <= Decimal("0.00") or annual_hra_received <= Decimal("0.00"):
+            return Decimal("0.00")
+        excess_rent = max(Decimal("0.00"), annual_rent_paid - (annual_basic * Decimal("0.10")))
+        metro_pct = Decimal("0.50") if is_metro_city else Decimal("0.40")
+        metro_cap = annual_basic * metro_pct
+        return round_curr(min(annual_hra_received, excess_rent, metro_cap))
+
+    @staticmethod
+    def _apply_surcharge_with_marginal_relief(
+        base_tax: Decimal,
+        taxable_income: Decimal,
+        thresholds: List[Tuple[Decimal, Decimal]],
+    ) -> Decimal:
+        """Applies Indian Income Tax surcharge with marginal relief at each threshold."""
+        if base_tax <= Decimal("0.00"):
+            return Decimal("0.00")
+        applicable_rate = Decimal("0.00")
+        crossed_threshold = Decimal("0.00")
+        for limit, rate in thresholds:
+            if taxable_income > limit:
+                applicable_rate = rate
+                crossed_threshold = limit
+                break
+        if applicable_rate == Decimal("0.00"):
+            return Decimal("0.00")
+        raw_surcharge = base_tax * applicable_rate
+        # Marginal relief: total tax + surcharge cannot exceed (tax at threshold + income above threshold)
+        # Approximated cleanly against base tax at threshold boundary:
+        excess_income = taxable_income - crossed_threshold
+        if raw_surcharge > excess_income:
+            return round_curr(excess_income)
+        return round_curr(raw_surcharge)
+
+    @staticmethod
+    def compute_annual_income_tax(
+        projected_annual_gross: Decimal,
+        regime: str = "new_115bac",
+        verified_80c: Decimal = Decimal("0.00"),
+        verified_80d: Decimal = Decimal("0.00"),
+        verified_24b: Decimal = Decimal("0.00"),
+        hra_exemption: Decimal = Decimal("0.00"),
+        professional_tax: Decimal = Decimal("0.00"),
+    ) -> Dict[str, Decimal]:
+        """
+        Canonical Section 192 income tax engine shared by monthly TDS and Form 16.
+        Supports Finance Act 2025 New Regime (Sec 115BAC) and Old Regime with surcharge & marginal relief.
+        """
+        gross = max(Decimal("0.00"), Decimal(str(projected_annual_gross or "0.00")))
+        if regime == "new_115bac":
+            std_deduction = min(gross, Decimal("75000.00"))
+            hra_ded = Decimal("0.00")
+            pt_ded = Decimal("0.00")
+            via_ded = Decimal("0.00")
+            taxable_income = max(Decimal("0.00"), gross - std_deduction)
+
+            orig_taxable = taxable_income
+            t = taxable_income
+            slab_tax = Decimal("0.00")
+            if t > Decimal("2400000.00"):
+                slab_tax += (t - Decimal("2400000.00")) * Decimal("0.30")
+                t = Decimal("2400000.00")
+            if t > Decimal("2000000.00"):
+                slab_tax += (t - Decimal("2000000.00")) * Decimal("0.25")
+                t = Decimal("2000000.00")
+            if t > Decimal("1600000.00"):
+                slab_tax += (t - Decimal("1600000.00")) * Decimal("0.20")
+                t = Decimal("1600000.00")
+            if t > Decimal("1200000.00"):
+                slab_tax += (t - Decimal("1200000.00")) * Decimal("0.15")
+                t = Decimal("1200000.00")
+            if t > Decimal("800000.00"):
+                slab_tax += (t - Decimal("800000.00")) * Decimal("0.10")
+                t = Decimal("800000.00")
+            if t > Decimal("400000.00"):
+                slab_tax += (t - Decimal("400000.00")) * Decimal("0.05")
+
+            if orig_taxable <= Decimal("1200000.00"):
+                rebate_87a = round_curr(slab_tax)
+                tax_after_rebate = Decimal("0.00")
+            else:
+                # Section 87A marginal relief just above Rs 12,00,000
+                capped_tax = min(slab_tax, orig_taxable - Decimal("1200000.00"))
+                rebate_87a = round_curr(max(Decimal("0.00"), slab_tax - capped_tax))
+                tax_after_rebate = capped_tax
+
+            surcharge = PayrollService._apply_surcharge_with_marginal_relief(
+                tax_after_rebate,
+                orig_taxable,
+                [
+                    (Decimal("20000000.00"), Decimal("0.25")),
+                    (Decimal("10000000.00"), Decimal("0.15")),
+                    (Decimal("5000000.00"), Decimal("0.10")),
+                ],
+            )
+            cess = round_curr((tax_after_rebate + surcharge) * Decimal("0.04"))
+            total_tax = round_curr(tax_after_rebate + surcharge + cess)
+        else:
+            std_deduction = min(gross, Decimal("50000.00"))
+            hra_ded = min(max(Decimal("0.00"), gross - std_deduction), max(Decimal("0.00"), hra_exemption))
+            pt_ded = min(max(Decimal("0.00"), gross - std_deduction - hra_ded), max(Decimal("0.00"), professional_tax))
+            ded_80c = min(max(Decimal("0.00"), verified_80c), Decimal("150000.00"))
+            ded_80d = min(max(Decimal("0.00"), verified_80d), Decimal("50000.00"))
+            ded_24b = min(max(Decimal("0.00"), verified_24b), Decimal("200000.00"))
+            via_ded = ded_80c + ded_80d + ded_24b
+
+            taxable_income = max(Decimal("0.00"), gross - std_deduction - hra_ded - pt_ded - via_ded)
+            orig_taxable = taxable_income
+            t = taxable_income
+            slab_tax = Decimal("0.00")
+            if t > Decimal("1000000.00"):
+                slab_tax += (t - Decimal("1000000.00")) * Decimal("0.30")
+                t = Decimal("1000000.00")
+            if t > Decimal("500000.00"):
+                slab_tax += (t - Decimal("500000.00")) * Decimal("0.20")
+                t = Decimal("500000.00")
+            if t > Decimal("250000.00"):
+                slab_tax += (t - Decimal("250000.00")) * Decimal("0.05")
+
+            if orig_taxable <= Decimal("500000.00"):
+                rebate_87a = round_curr(min(slab_tax, Decimal("12500.00")))
+                tax_after_rebate = max(Decimal("0.00"), slab_tax - rebate_87a)
+            else:
+                rebate_87a = Decimal("0.00")
+                tax_after_rebate = slab_tax
+
+            surcharge = PayrollService._apply_surcharge_with_marginal_relief(
+                tax_after_rebate,
+                orig_taxable,
+                [
+                    (Decimal("50000000.00"), Decimal("0.37")),
+                    (Decimal("20000000.00"), Decimal("0.25")),
+                    (Decimal("10000000.00"), Decimal("0.15")),
+                    (Decimal("5000000.00"), Decimal("0.10")),
+                ],
+            )
+            cess = round_curr((tax_after_rebate + surcharge) * Decimal("0.04"))
+            total_tax = round_curr(tax_after_rebate + surcharge + cess)
+
+        return {
+            "standard_deduction": round_curr(std_deduction),
+            "hra_exemption": round_curr(hra_ded),
+            "professional_tax_deduction": round_curr(pt_ded),
+            "chapter_via_total": round_curr(via_ded),
+            "taxable_income": round_curr(orig_taxable),
+            "slab_tax": round_curr(slab_tax),
+            "rebate_87a": round_curr(rebate_87a),
+            "surcharge": round_curr(surcharge),
+            "cess": round_curr(cess),
+            "total_tax": round_curr(total_tax),
+        }
+
+    @staticmethod
     def calculate_statutory_tds_192(
         projected_annual_gross: Decimal,
         regime: str = "new_115bac",
         verified_80c: Decimal = Decimal("0.00"),
         verified_80d: Decimal = Decimal("0.00"),
-        verified_24b: Decimal = Decimal("0.00")
+        verified_24b: Decimal = Decimal("0.00"),
+        hra_exemption: Decimal = Decimal("0.00"),
+        professional_tax: Decimal = Decimal("0.00"),
     ) -> Decimal:
         """
         Calculates annual TDS on Salaries under Section 192 of Income Tax Act, 1961.
-        Returns the annualized tax amount (including 4% Health & Education Cess).
+        Returns the annualized tax amount (including surcharge and 4% Health & Education Cess).
         """
-        if regime == "new_115bac":
-            # New Tax Regime (Section 115BAC as per Finance Act 2025 / FY 2025-26 & 2026-27)
-            # Standard Deduction: Rs 75,000
-            std_deduction = Decimal("75000.00")
-            taxable_income = max(Decimal("0.00"), projected_annual_gross - std_deduction)
-
-            # Section 87A Full Rebate if taxable income <= 12,00,000
-            if taxable_income <= Decimal("1200000.00"):
-                return Decimal("0.00")
-
-            # Progressive Slabs (Finance Act 2025):
-            # 0 - 4,00,000: Nil
-            # 4,00,001 - 8,00,000: 5%
-            # 8,00,001 - 12,00,000: 10%
-            # 12,00,001 - 16,00,000: 15%
-            # 16,00,001 - 20,00,000: 20%
-            # 20,00,001 - 24,00,000: 25%
-            # Above 24,00,000: 30%
-            orig_taxable = taxable_income
-            tax = Decimal("0.00")
-            if taxable_income > Decimal("2400000.00"):
-                tax += (taxable_income - Decimal("2400000.00")) * Decimal("0.30")
-                taxable_income = Decimal("2400000.00")
-            if taxable_income > Decimal("2000000.00"):
-                tax += (taxable_income - Decimal("2000000.00")) * Decimal("0.25")
-                taxable_income = Decimal("2000000.00")
-            if taxable_income > Decimal("1600000.00"):
-                tax += (taxable_income - Decimal("1600000.00")) * Decimal("0.20")
-                taxable_income = Decimal("1600000.00")
-            if taxable_income > Decimal("1200000.00"):
-                tax += (taxable_income - Decimal("1200000.00")) * Decimal("0.15")
-                taxable_income = Decimal("1200000.00")
-            if taxable_income > Decimal("800000.00"):
-                tax += (taxable_income - Decimal("800000.00")) * Decimal("0.10")
-                taxable_income = Decimal("800000.00")
-            if taxable_income > Decimal("400000.00"):
-                tax += (taxable_income - Decimal("400000.00")) * Decimal("0.05")
-
-            # Section 87A Marginal Relief just above Rs 12,00,000
-            if orig_taxable > Decimal("1200000.00"):
-                tax = min(tax, orig_taxable - Decimal("1200000.00"))
-
-            # Surcharge tiers under Sec 115BAC (capped at 25%)
-            surcharge_rate = Decimal("0.00")
-            if orig_taxable > Decimal("20000000.00"):
-                surcharge_rate = Decimal("0.25")
-            elif orig_taxable > Decimal("10000000.00"):
-                surcharge_rate = Decimal("0.15")
-            elif orig_taxable > Decimal("5000000.00"):
-                surcharge_rate = Decimal("0.10")
-            tax_with_surcharge = tax * (Decimal("1.00") + surcharge_rate)
-
-            # 4% Health & Education Cess
-            tax_with_cess = tax_with_surcharge * Decimal("1.04")
-            return round_curr(tax_with_cess)
-
-        else:
-            # Old Tax Regime
-            std_deduction = Decimal("50000.00")
-            ded_80c = min(verified_80c, Decimal("150000.00"))
-            ded_80d = min(verified_80d, Decimal("25000.00"))
-            ded_24b = min(verified_24b, Decimal("200000.00"))
-            total_deductions = std_deduction + ded_80c + ded_80d + ded_24b
-
-            taxable_income = max(Decimal("0.00"), projected_annual_gross - total_deductions)
-
-            # Section 87A rebate if taxable income <= 5,00,000
-            if taxable_income <= Decimal("500000.00"):
-                return Decimal("0.00")
-
-            tax = Decimal("0.00")
-            if taxable_income > Decimal("1000000.00"):
-                tax += (taxable_income - Decimal("1000000.00")) * Decimal("0.30")
-                taxable_income = Decimal("1000000.00")
-            if taxable_income > Decimal("500000.00"):
-                tax += (taxable_income - Decimal("500000.00")) * Decimal("0.20")
-                taxable_income = Decimal("500000.00")
-            if taxable_income > Decimal("250000.00"):
-                tax += (taxable_income - Decimal("250000.00")) * Decimal("0.05")
-
-            tax_with_cess = tax * Decimal("1.04")
-            return round_curr(tax_with_cess)
+        return PayrollService.compute_annual_income_tax(
+            projected_annual_gross=projected_annual_gross,
+            regime=regime,
+            verified_80c=verified_80c,
+            verified_80d=verified_80d,
+            verified_24b=verified_24b,
+            hra_exemption=hra_exemption,
+            professional_tax=professional_tax,
+        )["total_tax"]
 
     @staticmethod
-    def calculate_professional_tax(gross_earnings: Decimal, state: str = "Karnataka", month: int = 4) -> Decimal:
-        """
-        Calculates State-Specific Professional Tax (PT).
-        """
+    def calculate_professional_tax(
+        gross_earnings: Decimal,
+        state: str = "Karnataka",
+        month: int = 4,
+        gender: Optional[str] = None,
+    ) -> Decimal:
+        """Calculates State-Specific Professional Tax (PT) across Indian states."""
         state_clean = (state or "Karnataka").strip().lower()
+        is_female = (gender or "").strip().lower() in ("female", "f", "woman")
+
         if "karnataka" in state_clean:
-            # Karnataka: Gross >= Rs 25,000 -> Rs 200/mo, else Nil
             return Decimal("200.00") if gross_earnings >= Decimal("25000.00") else Decimal("0.00")
         elif "maharashtra" in state_clean:
-            # Maharashtra: >10k -> 200/mo (300 in Feb), >7.5k -> 175/mo
+            if is_female and gross_earnings <= Decimal("25000.00"):
+                return Decimal("0.00")
             if gross_earnings > Decimal("10000.00"):
                 return Decimal("300.00") if month == 2 else Decimal("200.00")
             elif gross_earnings > Decimal("7500.00"):
                 return Decimal("175.00")
             return Decimal("0.00")
-        elif "delhi" in state_clean or "haryana" in state_clean or "rajasthan" in state_clean:
+        elif "west bengal" in state_clean:
+            if gross_earnings > Decimal("40000.00"):
+                return Decimal("200.00")
+            elif gross_earnings > Decimal("25000.00"):
+                return Decimal("150.00")
+            elif gross_earnings > Decimal("15000.00"):
+                return Decimal("130.00")
+            elif gross_earnings > Decimal("10000.00"):
+                return Decimal("110.00")
+            return Decimal("0.00")
+        elif "telangana" in state_clean or "andhra" in state_clean:
+            if gross_earnings > Decimal("20000.00"):
+                return Decimal("200.00")
+            elif gross_earnings > Decimal("15000.00"):
+                return Decimal("150.00")
+            return Decimal("0.00")
+        elif "gujarat" in state_clean:
+            return Decimal("200.00") if gross_earnings >= Decimal("12000.00") else Decimal("0.00")
+        elif "tamil nadu" in state_clean or "kerala" in state_clean:
+            return Decimal("208.00") if gross_earnings >= Decimal("25000.00") else Decimal("0.00")
+        elif any(s in state_clean for s in ("delhi", "haryana", "rajasthan", "uttar pradesh", "punjab", "uttarakhand", "himachal", "goa")):
             return Decimal("0.00")
         else:
-            # Default fallback (Rs 200 if gross >= 25,000)
-            return Decimal("200.00") if gross_earnings >= Decimal("25000.00") else Decimal("0.00")
+            # Do not erroneously apply Karnataka PT to unmapped states
+            return Decimal("0.00")
 
     @staticmethod
     def calculate_employee_payslip(
@@ -180,8 +294,14 @@ class PayrollService:
         reimb_val = round_curr(Decimal(str(reimbursement_amount or "0.00")))
         gross_earnings = basic_earned + hra_earned + da_earned + conveyance_earned + med_earned + special_allowance_earned + bonus_val
 
-        # 2. Provident Fund (EPF Act, 1952)
+        # 2. Provident Fund (EPF Act, 1952) with Age-58 EPS stop
         pf_wages = basic_earned + da_earned
+        age_years = 0
+        if employee.date_of_birth:
+            ref_date = date(year, month, 1)
+            age_years = ref_date.year - employee.date_of_birth.year - (
+                (ref_date.month, ref_date.day) < (employee.date_of_birth.month, employee.date_of_birth.day)
+            )
         if employee.pf_opt_out:
             emp_pf = Decimal("0.00")
             empr_pf = Decimal("0.00")
@@ -194,42 +314,54 @@ class PayrollService:
                 effective_pf_wage = pf_wages
 
             emp_pf = round_curr(effective_pf_wage * Decimal("0.12"))
-            
-            # EPS: 8.33% capped at Rs 1,250 * proration
-            eps_limit = round_curr(Decimal("1250.00") * proration)
-            empr_eps = min(round_curr(effective_pf_wage * Decimal("0.0833")), eps_limit)
-            
-            # Employer EPF: 3.67% + excess above EPS cap
+            # EPS stops at age 58 (full 12% employer share goes to EPF)
+            if age_years >= 58:
+                empr_eps = Decimal("0.00")
+            else:
+                eps_limit = round_curr(Decimal("1250.00") * proration)
+                empr_eps = min(round_curr(effective_pf_wage * Decimal("0.0833")), eps_limit)
             empr_pf = emp_pf - empr_eps
-            
-            # EDLI: 0.50% capped at Rs 75 * proration
+
             edli_limit = round_curr(Decimal("75.00") * proration)
             empr_edli = min(round_curr(effective_pf_wage * Decimal("0.005")), edli_limit)
 
-        # 3. Employee State Insurance (ESI Act, 1948)
-        # Wage ceiling is Rs 21,000 monthly gross
-        if employee.is_esi_eligible and gross_earnings <= Decimal("21000.00"):
-            emp_esi = round_curr(gross_earnings * Decimal("0.0075"))
-            empr_esi = round_curr(gross_earnings * Decimal("0.0325"))
+        # 3. Employee State Insurance (ESI Act, 1948) with 6-month contribution lock & Reg 31 ceil rounding
+        base_monthly_gross = Decimal(str(structure.monthly_gross or gross_earnings))
+        if employee.is_esi_eligible and (gross_earnings <= Decimal("21000.00") or base_monthly_gross <= Decimal("21000.00")):
+            emp_esi = Decimal(str(math.ceil(float(gross_earnings * Decimal("0.0075")))))
+            empr_esi = Decimal(str(math.ceil(float(gross_earnings * Decimal("0.0325")))))
         else:
             emp_esi = Decimal("0.00")
             empr_esi = Decimal("0.00")
 
-        # 4. Professional Tax
-        pt = PayrollService.calculate_professional_tax(gross_earnings, employee.pt_state, month)
+        # 4. Professional Tax (with gender exemption support)
+        pt = PayrollService.calculate_professional_tax(gross_earnings, employee.pt_state, month, getattr(employee, "gender", None))
 
-        # 5. TDS Section 192
-        projected_annual_gross = gross_earnings * Decimal("12")
-        v_80c = tax_declaration.sec_80c_total_verified if tax_declaration else Decimal("0.00")
-        v_80d = (tax_declaration.sec_80d_self_family + tax_declaration.sec_80d_parents) if tax_declaration else Decimal("0.00")
-        v_24b = tax_declaration.sec_24b_home_loan_interest if tax_declaration else Decimal("0.00")
+        # 5. TDS Section 192 (avoid 12x annualization of one-time bonuses + apply HRA u/s 10(13A))
+        recurring_gross = max(Decimal("0.00"), gross_earnings - bonus_val)
+        projected_annual_gross = (recurring_gross * Decimal("12")) + bonus_val
+        v_80c = (Decimal(str(tax_declaration.sec_80c_total_verified)) if tax_declaration else Decimal("0.00")) + (emp_pf * Decimal("12"))
+        v_80d = Decimal(str((tax_declaration.sec_80d_self_family + tax_declaration.sec_80d_parents))) if tax_declaration else Decimal("0.00")
+        v_24b = Decimal(str(tax_declaration.sec_24b_home_loan_interest)) if tax_declaration else Decimal("0.00")
+        hra_ex = Decimal("0.00")
+        if employee.tax_regime == "old_regime" and tax_declaration and Decimal(str(tax_declaration.annual_rent_paid or 0)) > Decimal("0.00"):
+            annual_rent = Decimal(str(tax_declaration.annual_rent_paid or 0))
+            if annual_rent <= Decimal("100000.00") or (tax_declaration.landlord_pan and len(tax_declaration.landlord_pan.strip()) == 10):
+                hra_ex = PayrollService.calculate_hra_exemption(
+                    annual_basic=m_basic * Decimal("12"),
+                    annual_hra_received=m_hra * Decimal("12"),
+                    annual_rent_paid=annual_rent,
+                    is_metro_city=bool(tax_declaration.is_metro_city),
+                )
 
         annual_tds = PayrollService.calculate_statutory_tds_192(
             projected_annual_gross=projected_annual_gross,
             regime=employee.tax_regime,
             verified_80c=v_80c,
             verified_80d=v_80d,
-            verified_24b=v_24b
+            verified_24b=v_24b,
+            hra_exemption=hra_ex,
+            professional_tax=pt * Decimal("12"),
         )
         monthly_tds = round_curr(annual_tds / Decimal("12"))
 
@@ -360,7 +492,18 @@ class PayrollService:
             reimb_amt = adj.get("reimbursement_amount", Decimal("0.00"))
             is_fnf = adj.get("is_final_settlement", False)
 
-            paid_days = max(Decimal("0.00"), Decimal(str(total_days)) - lop_days)
+            # Mid-month joiner / exit proration
+            month_start = date(run.year, run.month, 1)
+            month_end = date(run.year, run.month, total_days)
+            if emp.date_of_joining and emp.date_of_joining > month_end:
+                continue
+            if emp.date_of_exit and emp.date_of_exit < month_start:
+                continue
+            eff_start = max(month_start, emp.date_of_joining) if emp.date_of_joining else month_start
+            eff_end = min(month_end, emp.date_of_exit) if emp.date_of_exit else month_end
+            eligible_days = Decimal(str(max(0, (eff_end - eff_start).days + 1)))
+
+            paid_days = max(Decimal("0.00"), eligible_days - lop_days)
             comp = PayrollService.calculate_employee_payslip(
                 employee=emp,
                 structure=structure,
@@ -670,6 +813,44 @@ class PayrollService:
 
         session.add_all(lines)
 
+        # Record Section 192 TDSDeduction entries for Form 24Q & Form 16 Part A traceability
+        if sum_tds > Decimal("0.00"):
+            from app.services.tds_service import TDSService
+            q_str = TDSService.get_quarter_for_date(accrual_date)
+            emp_ids = [p.employee_id for p in payslips if p.tds_deducted > Decimal("0.00")]
+            emp_map: Dict[uuid.UUID, Employee] = {}
+            if emp_ids:
+                emp_rows = (await session.execute(select(Employee).where(Employee.id.in_(emp_ids)))).scalars().all()
+                emp_map = {e.id: e for e in emp_rows}
+            for p in payslips:
+                if p.tds_deducted > Decimal("0.00"):
+                    emp_obj = emp_map.get(p.employee_id)
+                    if not emp_obj:
+                        continue
+                    eff_rate = round_curr((p.tds_deducted / p.gross_earnings) * Decimal("100")) if p.gross_earnings > Decimal("0.00") else Decimal("0.00")
+                    fy_norm = (run.fiscal_year or "").replace("FY ", "").strip()
+                    if len(fy_norm) == 9 and fy_norm[4] == "-":
+                        fy_norm = f"{fy_norm[:4]}-{fy_norm[7:9]}"
+                    session.add(
+                        TDSDeduction(
+                            id=uuid.uuid4(),
+                            tenant_id=tenant_id,
+                            journal_entry_id=entry.id,
+                            deductee_name=emp_obj.full_name,
+                            deductee_pan=(emp_obj.pan_number or "PANNOTAVBL").strip().upper(),
+                            deductee_type="NON_COMPANY",
+                            section="192",
+                            rate_percentage=eff_rate,
+                            gross_amount=p.gross_earnings,
+                            tds_amount=p.tds_deducted,
+                            net_payable=p.net_salary,
+                            deduction_date=accrual_date,
+                            fiscal_year=fy_norm,
+                            quarter=q_str,
+                            status="PENDING_DEPOSIT",
+                        )
+                    )
+
         # Update run status and link journal
         run.accrual_journal_id = entry.id
         run.status = "locked"
@@ -780,6 +961,23 @@ class PayrollService:
         return entry
 
     @staticmethod
+    def calculate_epf_admin_charges(payslips: List[Payslip]) -> Decimal:
+        """EPF Account 2 Admin Charges: 0.50% of total EPF wages, minimum Rs 500 when any PF contributor exists."""
+        contributing = [p for p in payslips if p.employee_pf > Decimal("0.00") or p.employer_pf > Decimal("0.00")]
+        if not contributing:
+            return Decimal("0.00")
+        total_epf_wages = sum(
+            min(
+                Decimal(str(p.basic_earned or 0)) + Decimal(str(p.da_earned or 0)),
+                Decimal("15000.00") * (Decimal(str(p.paid_days or 0)) / Decimal(str(p.total_days or 30))),
+            )
+            if p.employee_pf <= Decimal("1800.00")
+            else Decimal(str(p.basic_earned or 0)) + Decimal(str(p.da_earned or 0))
+            for p in contributing
+        )
+        return max(Decimal("500.00"), round_curr(total_epf_wages * Decimal("0.005")))
+
+    @staticmethod
     async def generate_epfo_ecr_txt(session: AsyncSession, run_id: uuid.UUID) -> str:
         """
         Generates the official EPFO Electronic Challan cum Return (ECR 2.0) text file.
@@ -827,8 +1025,10 @@ class PayrollService:
             else:
                 epf_wage = pf_base
 
-            eps_wage = epf_wage
-            edli_wage = epf_wage
+            proration = float(p.paid_days) / float(p.total_days) if p.total_days > 0 else 1.0
+            wage_cap = int(round(15000.0 * proration))
+            eps_wage = 0 if p.employer_eps <= Decimal("0.00") else min(epf_wage, wage_cap)
+            edli_wage = min(epf_wage, wage_cap)
 
             ee_share = int(round(float(p.employee_pf)))
             eps_share = int(round(float(p.employer_eps)))
@@ -997,48 +1197,82 @@ class PayrollService:
         decl = (await session.execute(decl_stmt)).scalars().first()
 
         regime = emp.tax_regime or "new_115bac"
-        if regime == "new_115bac":
-            std_ded = min(gross_salary, Decimal("75000.00"))
-            pt_ded = Decimal("0.00")
-            via_ded = Decimal("0.00")
-        else:
-            std_ded = min(gross_salary, Decimal("50000.00"))
-            pt_ded = min(gross_salary, tot_pt)
-            v_80c = min(Decimal(str(decl.sec_80c_total_verified if decl else 0.0)) + tot_pf, Decimal("150000.00"))
-            v_80d = min(Decimal(str((decl.sec_80d_self_family + decl.sec_80d_parents) if decl else 0.0)), Decimal("50000.00"))
-            v_24b = min(Decimal(str(decl.sec_24b_home_loan_interest if decl else 0.0)), Decimal("200000.00"))
-            via_ded = v_80c + v_80d + v_24b
-
-        net_sal_16 = max(Decimal("0.00"), gross_salary - std_ded - pt_ded)
-        taxable_income = max(Decimal("0.00"), net_sal_16 - via_ded)
-
-        v_80c_val = Decimal(str(decl.sec_80c_total_verified if decl else 0.0))
+        v_80c_val = Decimal(str(decl.sec_80c_total_verified if decl else 0.0)) + tot_pf
         v_80d_val = Decimal(str((decl.sec_80d_self_family + decl.sec_80d_parents) if decl else 0.0))
         v_24b_val = Decimal(str(decl.sec_24b_home_loan_interest if decl else 0.0))
 
-        annual_tax = PayrollService.calculate_statutory_tds_192(
+        hra_ex = Decimal("0.00")
+        if regime == "old_regime" and decl and Decimal(str(decl.annual_rent_paid or 0)) > Decimal("0.00"):
+            annual_rent = Decimal(str(decl.annual_rent_paid or 0))
+            if annual_rent <= Decimal("100000.00") or (decl.landlord_pan and len(decl.landlord_pan.strip()) == 10):
+                annual_basic = sum(Decimal(str(p.basic_earned)) for p in payslips) if payslips else (
+                    Decimal(str(emp.active_salary_structure.monthly_basic)) * Decimal("12") if emp.active_salary_structure else Decimal("0.00")
+                )
+                annual_hra = sum(Decimal(str(p.hra_earned)) for p in payslips) if payslips else (
+                    Decimal(str(emp.active_salary_structure.monthly_hra)) * Decimal("12") if emp.active_salary_structure else Decimal("0.00")
+                )
+                hra_ex = PayrollService.calculate_hra_exemption(
+                    annual_basic=annual_basic,
+                    annual_hra_received=annual_hra,
+                    annual_rent_paid=annual_rent,
+                    is_metro_city=bool(decl.is_metro_city),
+                )
+
+        tax_breakdown = PayrollService.compute_annual_income_tax(
             projected_annual_gross=gross_salary,
             regime=regime,
             verified_80c=v_80c_val,
             verified_80d=v_80d_val,
-            verified_24b=v_24b_val
+            verified_24b=v_24b_val,
+            hra_exemption=hra_ex,
+            professional_tax=tot_pt,
         )
-
-        rebate_87a = Decimal("0.00")
-        if regime == "new_115bac" and taxable_income <= Decimal("700000.00"):
-            rebate_87a = min(annual_tax, Decimal("25000.00"))
-        elif regime == "old_regime" and taxable_income <= Decimal("500000.00"):
-            rebate_87a = min(annual_tax, Decimal("12500.00"))
-
-        tax_on_income = annual_tax / Decimal("1.04") if annual_tax > Decimal("0.00") else Decimal("0.00")
-        tax_on_income = round_curr(tax_on_income)
-        cess = round_curr(annual_tax - tax_on_income)
+        std_ded = tax_breakdown["standard_deduction"]
+        pt_ded = tax_breakdown["professional_tax_deduction"]
+        via_ded = tax_breakdown["chapter_via_total"]
+        net_sal_16 = max(Decimal("0.00"), gross_salary - std_ded - hra_ex - pt_ded)
+        taxable_income = tax_breakdown["taxable_income"]
+        rebate_87a = tax_breakdown["rebate_87a"]
+        tax_on_income = tax_breakdown["slab_tax"] - rebate_87a + tax_breakdown["surcharge"]
+        cess = tax_breakdown["cess"]
+        annual_tax = tax_breakdown["total_tax"]
 
         final_tds = tot_tds if tot_tds > Decimal("0.00") else annual_tax
 
-        quarters = [
-            {"quarter": "Q1 (Apr - Jun)", "receipt_no": "PENDING TRACES SYNC", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
-        ] if final_tds > Decimal("0.00") else []
+        # Fetch real Section 192 TDSDeduction / ITNS 281 challan records instead of synthetic Q1 placeholder
+        tds_rows = (
+            await session.execute(
+                select(TDSDeduction).where(
+                    and_(
+                        TDSDeduction.tenant_id == emp.tenant_id,
+                        TDSDeduction.deductee_pan == emp.pan_number,
+                        TDSDeduction.section == "192",
+                        TDSDeduction.fiscal_year == active_fy,
+                    )
+                ).order_by(TDSDeduction.quarter.asc())
+            )
+        ).scalars().all()
+        if tds_rows:
+            q_map: Dict[str, Dict[str, Any]] = {}
+            for tr in tds_rows:
+                q_key = tr.quarter or "Q1"
+                if q_key not in q_map:
+                    q_map[q_key] = {
+                        "quarter": q_key,
+                        "receipt_no": str(tr.tds_challan_id)[:12] if tr.tds_challan_id else "CHALLAN PENDING",
+                        "amount_deducted": 0.0,
+                        "amount_deposited": 0.0,
+                    }
+                q_map[q_key]["amount_deducted"] += float(tr.tds_amount or 0)
+                if tr.status == "DEPOSITED":
+                    q_map[q_key]["amount_deposited"] += float(tr.tds_amount or 0)
+            quarters = list(q_map.values())
+        elif final_tds > Decimal("0.00"):
+            quarters = [
+                {"quarter": "FY-YTD", "receipt_no": "CHALLAN PENDING", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
+            ]
+        else:
+            quarters = []
 
         tenant_name = tenant.legal_name if tenant else "Company"
         tenant_pan = tenant.pan if tenant else "N/A"

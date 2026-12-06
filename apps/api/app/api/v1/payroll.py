@@ -3,7 +3,7 @@ import secrets
 import uuid
 from decimal import Decimal
 from datetime import date, datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response, Request, Header
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response, Request, Header, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, text
 from sqlalchemy.orm import selectinload
@@ -28,7 +28,11 @@ from app.schemas.payroll import (
     Form16AResponse, QuickContractorPaymentRequest
 )
 from app.services.payroll_service import PayrollService
+from app.services.pdf_service import PDFService
+from app.services.tds_service import TDSService
 from app.services.payout_adapter import RazorpayXPayoutAdapter, BankCMSAdapter, PayoutRecipient
+from app.core.s3 import StorageManager
+from app.core.config import settings
 from app.core.iam import require_owner, require_ca_or_owner, require_payroll_maker, require_any_employee, set_postgres_session_context, IAMContext
 from app.core.security import get_password_hash, decrypt_secret, encrypt_secret
 from app.core.fiscal_year import get_or_create_fiscal_year
@@ -831,6 +835,27 @@ async def get_contractor(
     return contractor
 
 
+@router.put("/contractors/{contractor_id}", response_model=ContractorResponse)
+async def update_contractor(
+    contractor_id: uuid.UUID,
+    payload: ContractorUpdate,
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update contractor details (PAN, TDS section/rate, bank account, status)."""
+    contractor = await PayrollService.get_contractor(db, ctx.tenant.id, contractor_id)
+    if not contractor:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contractor not found.")
+    update_data = payload.model_dump(exclude_unset=True)
+    for k, v in update_data.items():
+        if k in ("pan_number", "gstin", "bank_ifsc_code") and isinstance(v, str):
+            v = v.strip().upper()
+        setattr(contractor, k, v)
+    await db.commit()
+    await db.refresh(contractor)
+    return contractor
+
+
 @router.post("/contractor-payments", response_model=ContractorPaymentResponse, status_code=status.HTTP_201_CREATED)
 async def create_contractor_payment(
     payload: ContractorPaymentCreate,
@@ -1369,6 +1394,9 @@ async def complete_employee_onboarding(
         bank_ifsc_code=payload.bank_ifsc_code.upper(),
         tax_regime=payload.tax_regime,
         pt_state=payload.pt_state,
+        uan_number=payload.uan_number,
+        esic_number=payload.esic_number,
+        aadhaar_ref_id=payload.aadhaar_ref_id,
         status="active",
     )
     db.add(emp)
@@ -1428,8 +1456,8 @@ async def update_ess_profile(
     )).scalar_one_or_none()
     if not emp:
         raise HTTPException(status_code=404, detail="No employee profile linked to your email.")
-    for field in ("phone", "bank_name", "bank_account_number", "bank_ifsc_code", "tax_regime"):
-        val = getattr(payload, field)
+    for field in ("phone", "date_of_birth", "uan_number", "esic_number", "aadhaar_ref_id", "pt_state", "bank_name", "bank_account_number", "bank_ifsc_code", "tax_regime"):
+        val = getattr(payload, field, None)
         if val is not None:
             setattr(emp, field, val.upper() if field == "bank_ifsc_code" else val)
     await db.commit()
@@ -1453,32 +1481,238 @@ async def submit_ess_tax_declaration(
         payload.sec_80c_lic + payload.sec_80c_ppf + payload.sec_80c_elss + payload.sec_80c_home_loan_principal + payload.sec_80c_tuition_fees,
         Decimal("150000.00"),
     )
-    dec = EmployeeTaxDeclaration(
-        tenant_id=ctx.tenant.id,
-        employee_id=emp.id,
-        fiscal_year=payload.fiscal_year,
-        regime=payload.regime,
-        sec_80c_lic=payload.sec_80c_lic,
-        sec_80c_ppf=payload.sec_80c_ppf,
-        sec_80c_elss=payload.sec_80c_elss,
-        sec_80c_home_loan_principal=payload.sec_80c_home_loan_principal,
-        sec_80c_tuition_fees=payload.sec_80c_tuition_fees,
-        sec_80c_total_claimed=total_80c,
-        sec_80c_total_verified=Decimal("0.00"),
-        sec_80d_self_family=payload.sec_80d_self_family,
-        sec_80d_parents=payload.sec_80d_parents,
-        sec_24b_home_loan_interest=payload.sec_24b_home_loan_interest,
-        lender_pan=payload.lender_pan,
-        annual_rent_paid=payload.annual_rent_paid,
-        landlord_pan=payload.landlord_pan,
-        rental_address=payload.rental_address,
-        is_metro_city=payload.is_metro_city,
-        verification_status="submitted",
-    )
-    db.add(dec)
+    existing_dec = (await db.execute(
+        select(EmployeeTaxDeclaration).where(
+            and_(
+                EmployeeTaxDeclaration.tenant_id == ctx.tenant.id,
+                EmployeeTaxDeclaration.employee_id == emp.id,
+                EmployeeTaxDeclaration.fiscal_year == payload.fiscal_year,
+            )
+        ).order_by(EmployeeTaxDeclaration.created_at.desc())
+    )).scalars().first()
+
+    if existing_dec:
+        existing_dec.regime = payload.regime
+        existing_dec.sec_80c_lic = payload.sec_80c_lic
+        existing_dec.sec_80c_ppf = payload.sec_80c_ppf
+        existing_dec.sec_80c_elss = payload.sec_80c_elss
+        existing_dec.sec_80c_home_loan_principal = payload.sec_80c_home_loan_principal
+        existing_dec.sec_80c_tuition_fees = payload.sec_80c_tuition_fees
+        existing_dec.sec_80c_total_claimed = total_80c
+        existing_dec.sec_80d_self_family = payload.sec_80d_self_family
+        existing_dec.sec_80d_parents = payload.sec_80d_parents
+        existing_dec.sec_24b_home_loan_interest = payload.sec_24b_home_loan_interest
+        existing_dec.lender_pan = payload.lender_pan
+        existing_dec.annual_rent_paid = payload.annual_rent_paid
+        existing_dec.landlord_pan = payload.landlord_pan
+        existing_dec.rental_address = payload.rental_address
+        existing_dec.is_metro_city = payload.is_metro_city
+        existing_dec.verification_status = "submitted"
+        dec = existing_dec
+    else:
+        dec = EmployeeTaxDeclaration(
+            tenant_id=ctx.tenant.id,
+            employee_id=emp.id,
+            fiscal_year=payload.fiscal_year,
+            regime=payload.regime,
+            sec_80c_lic=payload.sec_80c_lic,
+            sec_80c_ppf=payload.sec_80c_ppf,
+            sec_80c_elss=payload.sec_80c_elss,
+            sec_80c_home_loan_principal=payload.sec_80c_home_loan_principal,
+            sec_80c_tuition_fees=payload.sec_80c_tuition_fees,
+            sec_80c_total_claimed=total_80c,
+            sec_80c_total_verified=Decimal("0.00"),
+            sec_80d_self_family=payload.sec_80d_self_family,
+            sec_80d_parents=payload.sec_80d_parents,
+            sec_24b_home_loan_interest=payload.sec_24b_home_loan_interest,
+            lender_pan=payload.lender_pan,
+            annual_rent_paid=payload.annual_rent_paid,
+            landlord_pan=payload.landlord_pan,
+            rental_address=payload.rental_address,
+            is_metro_city=payload.is_metro_city,
+            verification_status="submitted",
+        )
+        db.add(dec)
     await db.commit()
     await db.refresh(dec)
     return dec
+
+
+@router.post("/ess/tax-declarations/proofs", dependencies=[Depends(require_any_employee)])
+async def upload_ess_tax_proof(
+    fiscal_year: str = Query("2026-27"),
+    file: UploadFile = File(...),
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """Uploads Chapter VI-A / HRA rent receipt proof to MinIO/vault for HR verification."""
+    emp = (await db.execute(
+        select(Employee).where(and_(Employee.email == ctx.user.email.lower(), Employee.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="No employee profile linked to your email.")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded proof file is empty.")
+    sm = StorageManager()
+    sm.ensure_buckets_exist([settings.BUCKET_RECEIPTS])
+    safe_name = (file.filename or "tax_proof.pdf").replace("/", "_")
+    obj_name = f"{ctx.tenant.id}/payroll/tax-proofs/{emp.id}/{fiscal_year}/{uuid.uuid4().hex[:8]}_{safe_name}"
+    sm.save_document(settings.BUCKET_RECEIPTS, obj_name, content, file.content_type or "application/pdf")
+    return {"status": "uploaded", "vault_path": f"{settings.BUCKET_RECEIPTS}/{obj_name}", "size_bytes": len(content)}
+
+
+@router.patch("/employees/{employee_id}/tax-declarations/{decl_id}/verify", response_model=EmployeeTaxDeclarationResponse, dependencies=[Depends(require_payroll_maker)])
+async def verify_employee_tax_declaration(
+    employee_id: uuid.UUID,
+    decl_id: uuid.UUID,
+    verified_80c: Optional[Decimal] = Query(None, ge=0),
+    verification_status: str = Query("verified", pattern="^(verified|rejected)$"),
+    ctx: IAMContext = Depends(require_payroll_maker),
+    db: AsyncSession = Depends(get_db)
+):
+    """HR/Finance verifies or rejects an employee's submitted Chapter VI-A tax declaration."""
+    dec = (await db.execute(
+        select(EmployeeTaxDeclaration).where(
+            and_(
+                EmployeeTaxDeclaration.id == decl_id,
+                EmployeeTaxDeclaration.employee_id == employee_id,
+                EmployeeTaxDeclaration.tenant_id == ctx.tenant.id,
+            )
+        )
+    )).scalar_one_or_none()
+    if not dec:
+        raise HTTPException(status_code=404, detail="Tax declaration not found.")
+    if verification_status == "verified":
+        dec.sec_80c_total_verified = min(
+            verified_80c if verified_80c is not None else Decimal(str(dec.sec_80c_total_claimed or 0)),
+            Decimal("150000.00"),
+        )
+    else:
+        dec.sec_80c_total_verified = Decimal("0.00")
+    dec.verification_status = verification_status
+    dec.verified_by = ctx.user.id
+    dec.verified_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(dec)
+    return dec
+
+
+@router.get("/payslips/{payslip_id}/pdf")
+async def download_payslip_pdf(
+    payslip_id: uuid.UUID,
+    ctx: IAMContext = Depends(require_any_employee),
+    db: AsyncSession = Depends(get_db)
+):
+    """Generates and downloads an Indian statutory Payslip PDF (enforces employee ownership for employee role)."""
+    slip = (await db.execute(
+        select(Payslip)
+        .options(selectinload(Payslip.employee), selectinload(Payslip.payroll_run))
+        .where(and_(Payslip.id == payslip_id, Payslip.tenant_id == ctx.tenant.id))
+    )).scalar_one_or_none()
+    if not slip:
+        raise HTTPException(status_code=404, detail="Payslip not found.")
+    if ctx.role == "employee" and slip.employee.email.lower() != ctx.user.email.lower():
+        raise HTTPException(status_code=403, detail="Access denied to another employee's payslip.")
+
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == ctx.tenant.id))).scalar_one_or_none()
+    run = slip.payroll_run
+    emp = slip.employee
+    period_label = f"{run.month:02d}/{run.year}" if run else ""
+    pdf_bytes = PDFService.generate_payslip_pdf({
+        "company_name": tenant.legal_name if tenant else "b00k5 Financial OS",
+        "company_pan": tenant.pan if tenant else "N/A",
+        "company_tan": ((tenant.statutory_profile or {}).get("tan") or "N/A") if tenant else "N/A",
+        "period_label": period_label,
+        "payslip_number": slip.payslip_number,
+        "employee_name": emp.full_name,
+        "employee_code": emp.employee_code,
+        "designation": emp.designation,
+        "pan_number": emp.pan_number,
+        "uan_number": emp.uan_number,
+        "esic_number": emp.esic_number,
+        "bank_name": emp.bank_name,
+        "bank_account_number": emp.bank_account_number,
+        "tax_regime": emp.tax_regime,
+        "paid_days": float(slip.paid_days or 0),
+        "total_days": int(slip.total_days or 30),
+        "loss_of_pay_days": float(slip.loss_of_pay_days or 0),
+        "basic_earned": float(slip.basic_earned or 0),
+        "hra_earned": float(slip.hra_earned or 0),
+        "da_earned": float(slip.da_earned or 0),
+        "conveyance_earned": float(slip.conveyance_earned or 0),
+        "special_allowance_earned": float(slip.special_allowance_earned or 0),
+        "bonus_or_arrears": float(slip.bonus_or_arrears or 0),
+        "reimbursement_amount": float(getattr(slip, "reimbursement_amount", 0) or 0),
+        "employee_pf": float(slip.employee_pf or 0),
+        "employee_esi": float(slip.employee_esi or 0),
+        "professional_tax": float(slip.professional_tax or 0),
+        "tds_deducted": float(slip.tds_deducted or 0),
+        "lwf_deducted": float(slip.lwf_deducted or 0),
+        "other_deductions": float(slip.other_deductions or 0),
+        "gross_earnings": float(slip.gross_earnings or 0),
+        "total_deductions": float(slip.total_deductions or 0),
+        "net_salary": float(slip.net_salary or 0),
+    })
+    try:
+        sm = StorageManager()
+        sm.ensure_buckets_exist([settings.BUCKET_STATUTORY])
+        obj_name = f"{ctx.tenant.id}/payroll/payslips/{slip.payslip_number}.pdf"
+        sm.save_document(settings.BUCKET_STATUTORY, obj_name, pdf_bytes, "application/pdf")
+        slip.pdf_vault_path = f"{settings.BUCKET_STATUTORY}/{obj_name}"
+        await db.commit()
+    except Exception:
+        pass
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{slip.payslip_number}.pdf"'},
+    )
+
+
+@router.get("/statutory/form-24q")
+async def get_form_24q_summary(
+    fiscal_year: str = Query("2026-27"),
+    quarter: str = Query("Q1", pattern="^(Q1|Q2|Q3|Q4)$"),
+    ctx: IAMContext = Depends(require_ca_or_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Generates quarterly Form 24Q (Sec 192 Salary TDS) summary and deductee schedule."""
+    return await TDSService.generate_form24q_summary(db, ctx.tenant.id, fiscal_year, quarter)
+
+
+@router.post("/statutory/remit-challan")
+async def remit_statutory_payroll_challan(
+    liability_type: str = Query(..., pattern="^(TDS_192|EPF|ESIC|PT)$"),
+    fiscal_year: str = Query("2026-27"),
+    quarter: str = Query("Q1", pattern="^(Q1|Q2|Q3|Q4)$"),
+    payment_date: date = Query(...),
+    amount: Decimal = Query(..., gt=0),
+    challan_ref: str = Query(..., min_length=3, max_length=10),
+    bsr_code: str = Query("0000000", min_length=7, max_length=7),
+    bank_account_code: str = Query("1010"),
+    ctx: IAMContext = Depends(require_owner),
+    db: AsyncSession = Depends(get_db)
+):
+    """Records ITNS 281 / EPF / ESIC / PT remittance and posts a balanced GL clearing entry."""
+    try:
+        res = await TDSService.remit_payroll_statutory_challan(
+            db=db,
+            tenant_id=ctx.tenant.id,
+            liability_type=liability_type,
+            fiscal_year=fiscal_year,
+            quarter=quarter,
+            payment_date=payment_date,
+            amount=amount,
+            challan_ref=challan_ref,
+            bsr_code=bsr_code,
+            bank_account_code=bank_account_code,
+            created_by_user_id=ctx.user.id,
+        )
+        await db.commit()
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/webhooks/razorpayx")

@@ -253,6 +253,11 @@ flowchart TD
 - `POST /onboarding/{token}/complete`
 - `GET /ess/me`
 - `POST /ess/tax-declarations`
+- `POST /ess/tax-declarations/proofs`
+- `PATCH /employees/{employee_id}/tax-declarations/{decl_id}/verify`
+- `GET /payslips/{payslip_id}/pdf`
+- `GET /statutory/form-24q`
+- `POST /statutory/remit-challan`
 - `POST /webhooks/razorpayx`
 - `GET /runs/{run_id}/export/bank-cms`
 - `GET /runs/{run_id}/export/epfo-ecr`

@@ -1489,20 +1489,24 @@ class PayrollService:
                         "amount": float(ch.total_amount),
                     })
             quarters = list(q_map.values())
-        elif final_tds > Decimal("0.00"):
-            q_amt = float(round_curr(final_tds / Decimal("4")))
-            quarters = [
-                {"quarter": "Q1 (Apr - Jun)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
-                {"quarter": "Q2 (Jul - Sep)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
-                {"quarter": "Q3 (Oct - Dec)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": q_amt, "amount_deposited": 0.0},
-                {"quarter": "Q4 (Jan - Mar)", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": float(final_tds - Decimal(str(q_amt * 3))), "amount_deposited": 0.0},
-            ]
         else:
+            q_buckets = {
+                "Q1": {"quarter": "Q1 (Apr - Jun)", "receipt_no": "CHALLAN PENDING" if payslips else "NOT YET DEDUCTED", "oltas_status": "Pending Deposit" if payslips else "Nil", "amount_deducted": Decimal("0.00"), "amount_deposited": 0.0},
+                "Q2": {"quarter": "Q2 (Jul - Sep)", "receipt_no": "CHALLAN PENDING" if payslips else "NOT YET DEDUCTED", "oltas_status": "Pending Deposit" if payslips else "Nil", "amount_deducted": Decimal("0.00"), "amount_deposited": 0.0},
+                "Q3": {"quarter": "Q3 (Oct - Dec)", "receipt_no": "CHALLAN PENDING" if payslips else "NOT YET DEDUCTED", "oltas_status": "Pending Deposit" if payslips else "Nil", "amount_deducted": Decimal("0.00"), "amount_deposited": 0.0},
+                "Q4": {"quarter": "Q4 (Jan - Mar)", "receipt_no": "CHALLAN PENDING" if payslips else "NOT YET DEDUCTED", "oltas_status": "Pending Deposit" if payslips else "Nil", "amount_deducted": Decimal("0.00"), "amount_deposited": 0.0},
+            }
+            if payslips:
+                run_ids = list({p.payroll_run_id for p in payslips})
+                run_rows = (await session.execute(select(PayrollRun).where(PayrollRun.id.in_(run_ids)))).scalars().all()
+                run_month_map = {r.id: r.month for r in run_rows}
+                for p in payslips:
+                    m = run_month_map.get(p.payroll_run_id, 4)
+                    qk = "Q1" if m in (4, 5, 6) else ("Q2" if m in (7, 8, 9) else ("Q3" if m in (10, 11, 12) else "Q4"))
+                    q_buckets[qk]["amount_deducted"] += Decimal(str(p.tds_deducted or 0))
             quarters = [
-                {"quarter": "Q1 (Apr - Jun)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
-                {"quarter": "Q2 (Jul - Sep)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
-                {"quarter": "Q3 (Oct - Dec)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
-                {"quarter": "Q4 (Jan - Mar)", "receipt_no": "NIL RETURN", "oltas_status": "Nil", "amount_deducted": 0.0, "amount_deposited": 0.0},
+                {**v, "amount_deducted": float(v["amount_deducted"])}
+                for v in q_buckets.values()
             ]
 
         try:

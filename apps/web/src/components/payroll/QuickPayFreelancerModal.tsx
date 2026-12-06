@@ -339,10 +339,10 @@ export function QuickPayFreelancerModal({ isOpen, onClose, onSuccess }: QuickPay
                   <label className="text-[11px] font-medium text-slate-400">Email Address</label>
                   <input
                     type="email"
-                    placeholder="freelancer@example.com"
+                    placeholder="ananya.sharma@designstudio.in"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
+                    className="min-h-11 w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
                   />
                 </div>
 

@@ -68,13 +68,16 @@ export function StatutoryExportsPanel({ activeRun }: Props) {
     }
   };
 
+  const [bankFormat, setBankFormat] = useState<'hdfc_enet' | 'icici_cms' | 'sbi_cmp'>('hdfc_enet');
+  const formatLabel = bankFormat === 'hdfc_enet' ? 'HDFC ENet' : bankFormat === 'icici_cms' ? 'ICICI CMS' : 'SBI CMP';
+
   const exports = activeRun
     ? [
         { label: 'EPFO ECR (.txt)', path: `/api/v1/payroll/runs/${activeRun.id}/export/epfo-ecr`, file: `${activeRun.run_number}_epfo_ecr.txt` },
         { label: 'ESIC Return (.csv)', path: `/api/v1/payroll/runs/${activeRun.id}/export/esic`, file: `${activeRun.run_number}_esic.csv` },
         { label: 'Professional Tax (.csv)', path: `/api/v1/payroll/runs/${activeRun.id}/export/pt`, file: `${activeRun.run_number}_pt.csv` },
-        { label: 'HDFC Bank CMS (.csv)', path: `/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=hdfc`, file: `${activeRun.run_number}_hdfc_cms.csv` },
-        { label: 'Contractor Bank CMS (.csv)', path: `/api/v1/payroll/contractor-payments/export/bank-cms?bank_format=hdfc`, file: `contractor_hdfc_cms.csv` },
+        { label: `${formatLabel} Bank CMS (.csv)`, path: `/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=${bankFormat}`, file: `${activeRun.run_number}_${bankFormat}_cms.csv` },
+        { label: `Contractor ${formatLabel} CMS (.csv)`, path: `/api/v1/payroll/contractor-payments/export/bank-cms?bank_format=${bankFormat}`, file: `contractor_${bankFormat}_cms.csv` },
       ]
     : [];
 
@@ -85,17 +88,32 @@ export function StatutoryExportsPanel({ activeRun }: Props) {
           Select or create a payroll run to export EPFO ECR, ESIC, Professional Tax, and Bank CMS files.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {exports.map((ex) => (
-            <button
-              key={ex.label}
-              onClick={() => download(ex.path, ex.file)}
-              className="min-h-11 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-left text-sm font-medium text-white hover:border-emerald-500/50 hover:bg-slate-900"
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="statutory-bank-format" className="text-xs font-medium text-slate-400">Bank CMS Format</label>
+            <select
+              id="statutory-bank-format"
+              value={bankFormat}
+              onChange={(e) => setBankFormat(e.target.value as 'hdfc_enet' | 'icici_cms' | 'sbi_cmp')}
+              className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
             >
-              <span>{ex.label}</span>
-              <Download className="h-4 w-4 text-emerald-400" />
-            </button>
-          ))}
+              <option value="hdfc_enet">HDFC ENet</option>
+              <option value="icici_cms">ICICI CMS</option>
+              <option value="sbi_cmp">SBI CMP</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {exports.map((ex) => (
+              <button
+                key={ex.label}
+                onClick={() => download(ex.path, ex.file)}
+                className="min-h-11 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-left text-sm font-medium text-white hover:border-emerald-500/50 hover:bg-slate-900"
+              >
+                <span>{ex.label}</span>
+                <Download className="h-4 w-4 text-emerald-400" />
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

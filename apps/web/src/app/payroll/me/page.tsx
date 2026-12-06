@@ -52,13 +52,14 @@ export default function EmployeeSelfServicePage() {
   const [dec24b, setDec24b] = useState('0');
   const [decRent, setDecRent] = useState('0');
   const [submittingDec, setSubmittingDec] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
       try {
         const [slips, profile] = await Promise.all([
-          fetchApi('/api/v1/payroll/my-payslips').catch(() => []),
-          fetchApi('/api/v1/payroll/ess/me').catch(() => null),
+          fetchApi('/api/v1/payroll/my-payslips'),
+          fetchApi('/api/v1/payroll/ess/me'),
         ]);
         setPayslips(Array.isArray(slips) ? slips : []);
         if (profile?.employee) {
@@ -70,6 +71,10 @@ export default function EmployeeSelfServicePage() {
           setBankIfsc(e.bank_ifsc_code || '');
           setTaxRegime(e.tax_regime || 'new_115bac');
         }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to load employee portal';
+        setLoadError(msg);
+        showToast(msg, 'error');
       } finally {
         setLoading(false);
       }
@@ -163,6 +168,10 @@ export default function EmployeeSelfServicePage() {
 
           {loading ? (
             <div className="h-40 animate-pulse rounded-xl bg-slate-900" />
+          ) : loadError ? (
+            <div className="rounded-xl border border-rose-800 bg-rose-950/30 p-6 text-sm text-rose-200">
+              {loadError}
+            </div>
           ) : !employee ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-300">
               No employee record is linked to your email in this organization yet.
@@ -202,39 +211,54 @@ export default function EmployeeSelfServicePage() {
                   <ShieldCheck className="h-4 w-4 text-emerald-400" /> Bank & Tax Regime Settings
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <input
-                    placeholder="Phone"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
-                  />
-                  <select
-                    aria-label="Tax regime"
-                    value={taxRegime}
-                    onChange={(e) => setTaxRegime(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
-                  >
-                    <option value="new_115bac">New Regime (Sec 115BAC)</option>
-                    <option value="old_regime">Old Regime (Chapter VI-A)</option>
-                  </select>
-                  <input
-                    placeholder="Bank Name"
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
-                  />
-                  <input
-                    placeholder="Account Number"
-                    value={bankAcc}
-                    onChange={(e) => setBankAcc(e.target.value)}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
-                  />
-                  <input
-                    placeholder="IFSC Code"
-                    value={bankIfsc}
-                    onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
-                    className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
-                  />
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Phone</label>
+                    <input
+                      placeholder="Phone"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Income Tax Regime</label>
+                    <select
+                      aria-label="Tax regime"
+                      value={taxRegime}
+                      onChange={(e) => setTaxRegime(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    >
+                      <option value="new_115bac">New Regime (Sec 115BAC)</option>
+                      <option value="old_regime">Old Regime (Chapter VI-A)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Bank Name</label>
+                    <input
+                      placeholder="Bank Name"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">Bank Account Number</label>
+                    <input
+                      placeholder="Account Number"
+                      value={bankAcc}
+                      onChange={(e) => setBankAcc(e.target.value)}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">IFSC Code</label>
+                    <input
+                      placeholder="IFSC Code"
+                      value={bankIfsc}
+                      onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                      className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+                    />
+                  </div>
                 </div>
                 <button
                   disabled={saving}

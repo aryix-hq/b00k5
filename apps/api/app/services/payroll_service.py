@@ -290,10 +290,17 @@ class PayrollService:
         emp_res = await session.execute(emp_stmt)
         employees = emp_res.scalars().all()
 
-        # Clean existing payslips for draft run
+        # Snapshot existing inline adjustments before recalculating payslips (FS-PAY-01)
         existing_payslips_stmt = select(Payslip).where(Payslip.payroll_run_id == run.id)
         existing_payslips = (await session.execute(existing_payslips_stmt)).scalars().all()
+        prior_adjustments: Dict[uuid.UUID, Dict[str, Any]] = {}
         for p in existing_payslips:
+            prior_adjustments[p.employee_id] = {
+                "loss_of_pay_days": Decimal(str(p.loss_of_pay_days or 0)),
+                "bonus_or_arrears": Decimal(str(p.bonus_or_arrears or 0)),
+                "reimbursement_amount": Decimal(str(getattr(p, "reimbursement_amount", 0) or 0)),
+                "is_final_settlement": bool(getattr(p, "is_final_settlement", False)),
+            }
             await session.delete(p)
         await session.flush()
 
@@ -346,17 +353,26 @@ class PayrollService:
 
             tax_decl = tax_decl_by_emp.get(emp.id)
 
-            # Default full month (30/31 days) unless LOP specified
-            paid_days = Decimal(str(total_days))
+            # Preserve previously entered LOP, bonus, reimbursement, and F&F flags
+            adj = prior_adjustments.get(emp.id, {})
+            lop_days = adj.get("loss_of_pay_days", Decimal("0.00"))
+            bonus_amt = adj.get("bonus_or_arrears", Decimal("0.00"))
+            reimb_amt = adj.get("reimbursement_amount", Decimal("0.00"))
+            is_fnf = adj.get("is_final_settlement", False)
+
+            paid_days = max(Decimal("0.00"), Decimal(str(total_days)) - lop_days)
             comp = PayrollService.calculate_employee_payslip(
                 employee=emp,
                 structure=structure,
                 total_days=total_days,
                 paid_days=paid_days,
-                loss_of_pay_days=Decimal("0.00"),
+                loss_of_pay_days=lop_days,
                 month=run.month,
                 year=run.year,
-                tax_declaration=tax_decl
+                tax_declaration=tax_decl,
+                bonus_or_arrears=bonus_amt,
+                reimbursement_amount=reimb_amt,
+                is_final_settlement=is_fnf,
             )
 
             payslip = Payslip(
@@ -374,6 +390,8 @@ class PayrollService:
                 conveyance_earned=comp["conveyance_earned"],
                 special_allowance_earned=comp["special_allowance_earned"],
                 bonus_or_arrears=comp["bonus_or_arrears"],
+                reimbursement_amount=comp.get("reimbursement_amount", reimb_amt),
+                is_final_settlement=comp.get("is_final_settlement", is_fnf),
                 gross_earnings=comp["gross_earnings"],
                 employee_pf=comp["employee_pf"],
                 employee_esi=comp["employee_esi"],
@@ -440,6 +458,11 @@ class PayrollService:
 
         if run.accrual_journal_id:
             raise ValueError(f"PayrollRun {run.run_number} already has posted accrual journal {run.accrual_journal_id}.")
+
+        if run.status == "pending_approval":
+            raise ValueError(f"PayrollRun {run.run_number} is pending approval and must be approved by a Checker before locking.")
+        if run.status == "draft":
+            raise ValueError(f"PayrollRun {run.run_number} must be calculated before locking.")
 
         tenant_id = run.tenant_id
 
@@ -1235,8 +1258,8 @@ class PayrollService:
         contractor = await PayrollService.get_contractor(session, tenant_id, payment.contractor_id)
         c_name = contractor.name if contractor else "Contractor"
 
-        # Resolve Accounts
-        exp_code = "4040" if "194J" in payment.tds_section else "4020"
+        # Resolve Accounts: both 194J and 194C contractor expenses map to 4040 (Professional & Contractor Fees), never 4020 (Employee Benefits)
+        exp_code = "4040"
         tds_code = "2060" if "194J" in payment.tds_section else "2061"
 
         async def get_account(code: str) -> ChartOfAccounts:

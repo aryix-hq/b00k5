@@ -36,13 +36,16 @@ export default function PayrollPage() {
     }
   }, []);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [runsRes, empRes, conRes] = await Promise.all([
-        fetchApi('/api/v1/payroll/runs').catch(() => []),
-        fetchApi('/api/v1/payroll/employees').catch(() => []),
-        fetchApi('/api/v1/payroll/contractors').catch(() => []),
+        fetchApi('/api/v1/payroll/runs'),
+        fetchApi('/api/v1/payroll/employees'),
+        fetchApi('/api/v1/payroll/contractors'),
       ]);
       const rList = Array.isArray(runsRes) ? (runsRes as WizardPayrollRun[]) : [];
       setRuns(rList);
@@ -53,6 +56,10 @@ export default function PayrollPage() {
       } else {
         setActiveRun(null);
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to load payroll data';
+      setLoadError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -83,6 +90,14 @@ export default function PayrollPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <Navbar />
         <main className="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {loadError && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-800 bg-rose-950/30 p-4 text-sm text-rose-200">
+              <span>{loadError}</span>
+              <button onClick={loadAll} className="min-h-11 rounded-lg border border-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-900/40">
+                Retry
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-white">Payroll & People</h1>

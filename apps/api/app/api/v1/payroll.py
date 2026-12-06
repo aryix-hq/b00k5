@@ -360,6 +360,15 @@ async def get_payroll_run_detail(
     return run
 
 
+async def _require_tenant_run(db: AsyncSession, run_id: uuid.UUID, tenant_id: uuid.UUID) -> PayrollRun:
+    run = (await db.execute(
+        select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == tenant_id))
+    )).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payroll run not found.")
+    return run
+
+
 @router.post("/runs/{run_id}/calculate", response_model=PayrollRunDetailResponse)
 async def recalculate_payroll_run(
     run_id: uuid.UUID,
@@ -367,11 +376,14 @@ async def recalculate_payroll_run(
     db: AsyncSession = Depends(get_db)
 ):
     """Recalculate attendance, gross earnings, withholdings, and net salary for a draft payroll run."""
+    await _require_tenant_run(db, run_id, ctx.tenant.id)
     try:
         run = await PayrollService.calculate_payroll_run(db, run_id)
         await db.commit()
         # Reload with payslips
-        stmt = select(PayrollRun).options(selectinload(PayrollRun.payslips)).where(PayrollRun.id == run.id)
+        stmt = select(PayrollRun).options(selectinload(PayrollRun.payslips)).where(
+            and_(PayrollRun.id == run.id, PayrollRun.tenant_id == ctx.tenant.id)
+        )
         return (await db.execute(stmt)).scalar_one()
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -387,11 +399,12 @@ async def lock_and_post_accrual(
     Locks the payroll run and posts Leg 1 (Accrual Journal Voucher) to the General Ledger:
     Dr. 4020, 4021, 4022 vs Cr. 2070 (Net Pay) and Cr. 2071-2076 (Statutory Withholdings).
     """
+    await _require_tenant_run(db, run_id, ctx.tenant.id)
     try:
         entry = await PayrollService.post_accrual_journal(db, run_id, created_by_user_id=ctx.user.id)
         await db.commit()
         # Fetch updated run
-        run_stmt = select(PayrollRun).where(PayrollRun.id == run_id)
+        run_stmt = select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
         updated_run = (await db.execute(run_stmt)).scalar_one()
         return {
             "status": updated_run.status,
@@ -420,6 +433,7 @@ async def post_disbursement(
     Cr. 1010 Bank Account    = Net Pay
     Marks all payslips as 'paid'.
     """
+    await _require_tenant_run(db, run_id, ctx.tenant.id)
     try:
         entry = await PayrollService.post_disbursement_journal(
             session=db,
@@ -431,7 +445,7 @@ async def post_disbursement(
         )
         await db.commit()
         # Fetch updated run
-        run_stmt = select(PayrollRun).where(PayrollRun.id == run_id)
+        run_stmt = select(PayrollRun).where(and_(PayrollRun.id == run_id, PayrollRun.tenant_id == ctx.tenant.id))
         updated_run = (await db.execute(run_stmt)).scalar_one()
         return {
             "status": updated_run.status,
@@ -1015,6 +1029,7 @@ async def export_payroll_bank_cms(
     Exports official corporate netbanking bulk payout CSV (HDFC ENet, ICICI CMS, SBI CMP)
     for a completed salaried payroll run.
     """
+    await _require_tenant_run(db, run_id, ctx.tenant.id)
     try:
         csv_content = await PayrollService.generate_payroll_bank_cms_csv(
             session=db,
@@ -1198,8 +1213,8 @@ async def approve_payroll_run(
     )).scalar_one_or_none()
     if not run:
         raise HTTPException(status_code=404, detail="Payroll run not found.")
-    if run.status not in ("pending_approval", "calculated"):
-        raise HTTPException(status_code=400, detail=f"Cannot approve run in status '{run.status}'.")
+    if run.status != "pending_approval":
+        raise HTTPException(status_code=400, detail=f"Only runs in 'pending_approval' can be approved (current: '{run.status}').")
     run.status = "approved"
     run.approved_by = ctx.user.id
     run.approved_at = datetime.now(timezone.utc)

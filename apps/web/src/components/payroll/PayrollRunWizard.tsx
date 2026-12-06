@@ -110,6 +110,33 @@ export function PayrollRunWizard({
   const [bankCoa, setBankCoa] = useState('1010');
   const [payoutUtr, setPayoutUtr] = useState('');
   const [disbDate, setDisbDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bankFormat, setBankFormat] = useState<'hdfc_enet' | 'icici_cms' | 'sbi_cmp'>('hdfc_enet');
+  const [showNewRunForm, setShowNewRunForm] = useState(false);
+  const [draftEdits, setDraftEdits] = useState<Record<string, { lop: string; bonus: string; reimb: string }>>({});
+
+  React.useEffect(() => {
+    const next: Record<string, { lop: string; bonus: string; reimb: string }> = {};
+    for (const s of activeRun?.payslips || []) {
+      next[s.id] = {
+        lop: String(Number(s.loss_of_pay_days || 0)),
+        bonus: String(Number(s.bonus_or_arrears || 0)),
+        reimb: String(Number(s.reimbursement_amount || 0)),
+      };
+    }
+    setDraftEdits(next);
+  }, [activeRun]);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerSlip(null);
+        setShowDisburseModal(false);
+        setShowNewRunForm(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const now = new Date();
   const [newMonth, setNewMonth] = useState(now.getMonth() + 1);
@@ -144,6 +171,14 @@ export function PayrollRunWizard({
       await onSelectRun(activeRun.id);
       showToast('Payslip recalculated', 'success');
     } catch (err: unknown) {
+      setDraftEdits((prev) => ({
+        ...prev,
+        [slip.id]: {
+          lop: String(Number(slip.loss_of_pay_days || 0)),
+          bonus: String(Number(slip.bonus_or_arrears || 0)),
+          reimb: String(Number(slip.reimbursement_amount || 0)),
+        },
+      }));
       showToast(err instanceof Error ? err.message : 'Failed to update payslip', 'error');
     } finally {
       setBusyAction(null);
@@ -257,10 +292,10 @@ export function PayrollRunWizard({
             <div className="flex items-center gap-2">
               <button
                 disabled={!!busyAction}
-                onClick={() => runAction('Approve & Lock', `/api/v1/payroll/runs/${activeRun.id}/lock-and-post-accrual`)}
+                onClick={() => runAction('Approve Payroll', `/api/v1/payroll/runs/${activeRun.id}/approve`)}
                 className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
-                <ShieldCheck className="h-4 w-4" /> Approve & Lock Payroll
+                <ShieldCheck className="h-4 w-4" /> Approve Payroll
               </button>
               <button
                 onClick={() => setShowRejectBox((v) => !v)}
@@ -275,12 +310,22 @@ export function PayrollRunWizard({
               onClick={() => runAction('Lock Payroll', `/api/v1/payroll/runs/${activeRun.id}/lock-and-post-accrual`)}
               className="min-h-11 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
-              <Lock className="h-4 w-4" /> Lock & Prepare Payouts
+              <Lock className="h-4 w-4" /> Lock &amp; Prepare Payouts
             </button>
           ) : activeRun.status === 'locked' ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Bank CMS format"
+                value={bankFormat}
+                onChange={(e) => setBankFormat(e.target.value as 'hdfc_enet' | 'icici_cms' | 'sbi_cmp')}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white"
+              >
+                <option value="hdfc_enet">HDFC ENet</option>
+                <option value="icici_cms">ICICI CMS</option>
+                <option value="sbi_cmp">SBI CMP</option>
+              </select>
               <button
-                onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=hdfc`, `${activeRun.run_number}_bank_cms.csv`)}
+                onClick={() => downloadFile(`/api/v1/payroll/runs/${activeRun.id}/export/bank-cms?bank_format=${bankFormat}`, `${activeRun.run_number}_${bankFormat}_cms.csv`)}
                 className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-4 text-sm text-white hover:bg-slate-700"
               >
                 <Download className="h-4 w-4" /> Bank CMS CSV
@@ -290,7 +335,7 @@ export function PayrollRunWizard({
                 onClick={() => runAction('Disburse Payouts', `/api/v1/payroll/runs/${activeRun.id}/disburse-payouts`)}
                 className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-sky-700 bg-sky-950/60 px-4 text-sm text-sky-200 hover:bg-sky-900/60 disabled:opacity-50"
               >
-                <Zap className="h-4 w-4" /> Disburse via Adapter
+                <Zap className="h-4 w-4" /> Pay via RazorpayX
               </button>
               <button
                 disabled={!!busyAction}
@@ -381,22 +426,67 @@ export function PayrollRunWizard({
         </div>
       )}
 
-      {/* Run Selector Strip */}
+      {/* Run Selector Strip + New Run */}
       {runs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {runs.map((r) => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {runs.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => onSelectRun(r.id)}
+                className={`min-h-11 rounded-lg border px-3 text-xs font-medium transition ${
+                  activeRun?.id === r.id
+                    ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'
+                    : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                {MONTH_NAMES[(r.month || 1) - 1]} {r.year} · <span className="uppercase">{r.status.replace('_', ' ')}</span>
+              </button>
+            ))}
+          </div>
+          {!showNewRunForm ? (
             <button
-              key={r.id}
-              onClick={() => onSelectRun(r.id)}
-              className={`min-h-11 rounded-lg border px-3 text-xs font-medium transition ${
-                activeRun?.id === r.id
-                  ? 'border-emerald-500 bg-emerald-950/40 text-emerald-300'
-                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
-              }`}
+              onClick={() => setShowNewRunForm(true)}
+              className="min-h-11 inline-flex items-center gap-2 rounded-lg border border-emerald-700/60 bg-emerald-950/30 px-4 text-xs font-medium text-emerald-300 hover:bg-emerald-950/60"
             >
-              {MONTH_NAMES[(r.month || 1) - 1]} {r.year} · <span className="uppercase">{r.status.replace('_', ' ')}</span>
+              <Play className="h-3.5 w-3.5" /> + New Run
             </button>
-          ))}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2">
+              <select
+                aria-label="New run month"
+                value={newMonth}
+                onChange={(e) => setNewMonth(Number(e.target.value))}
+                className="min-h-11 rounded-lg border border-slate-700 bg-slate-950 px-3 text-xs text-white"
+              >
+                {MONTH_NAMES.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
+              </select>
+              <input
+                aria-label="New run year"
+                type="number"
+                value={newYear}
+                onChange={(e) => setNewYear(Number(e.target.value))}
+                className="min-h-11 w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 text-xs text-white"
+              />
+              <button
+                onClick={async () => {
+                  await onCreateRun(newMonth, newYear);
+                  setShowNewRunForm(false);
+                }}
+                className="min-h-11 rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white hover:bg-emerald-500"
+              >
+                Create Run
+              </button>
+              <button
+                onClick={() => setShowNewRunForm(false)}
+                className="min-h-11 rounded-lg border border-slate-700 px-3 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -434,7 +524,18 @@ export function PayrollRunWizard({
                         max={slip.total_days}
                         step="0.5"
                         disabled={!editable || busyAction === `slip-${slip.id}`}
-                        defaultValue={Number(slip.loss_of_pay_days || 0)}
+                        value={draftEdits[slip.id]?.lop ?? String(Number(slip.loss_of_pay_days || 0))}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftEdits((prev) => ({
+                            ...prev,
+                            [slip.id]: {
+                              lop: val,
+                              bonus: prev[slip.id]?.bonus ?? String(Number(slip.bonus_or_arrears || 0)),
+                              reimb: prev[slip.id]?.reimb ?? String(Number(slip.reimbursement_amount || 0)),
+                            },
+                          }));
+                        }}
                         onBlur={(e) => {
                           const v = Number(e.target.value || 0);
                           if (v !== Number(slip.loss_of_pay_days || 0)) {
@@ -451,7 +552,18 @@ export function PayrollRunWizard({
                         min={0}
                         step="500"
                         disabled={!editable || busyAction === `slip-${slip.id}`}
-                        defaultValue={Number(slip.bonus_or_arrears || 0)}
+                        value={draftEdits[slip.id]?.bonus ?? String(Number(slip.bonus_or_arrears || 0))}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftEdits((prev) => ({
+                            ...prev,
+                            [slip.id]: {
+                              lop: prev[slip.id]?.lop ?? String(Number(slip.loss_of_pay_days || 0)),
+                              bonus: val,
+                              reimb: prev[slip.id]?.reimb ?? String(Number(slip.reimbursement_amount || 0)),
+                            },
+                          }));
+                        }}
                         onBlur={(e) => {
                           const v = Number(e.target.value || 0);
                           if (v !== Number(slip.bonus_or_arrears || 0)) {
@@ -468,7 +580,18 @@ export function PayrollRunWizard({
                         min={0}
                         step="100"
                         disabled={!editable || busyAction === `slip-${slip.id}`}
-                        defaultValue={Number(slip.reimbursement_amount || 0)}
+                        value={draftEdits[slip.id]?.reimb ?? String(Number(slip.reimbursement_amount || 0))}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftEdits((prev) => ({
+                            ...prev,
+                            [slip.id]: {
+                              lop: prev[slip.id]?.lop ?? String(Number(slip.loss_of_pay_days || 0)),
+                              bonus: prev[slip.id]?.bonus ?? String(Number(slip.bonus_or_arrears || 0)),
+                              reimb: val,
+                            },
+                          }));
+                        }}
                         onBlur={(e) => {
                           const v = Number(e.target.value || 0);
                           if (v !== Number(slip.reimbursement_amount || 0)) {
@@ -509,8 +632,14 @@ export function PayrollRunWizard({
 
       {/* Slide-Over Payslip Breakdown Drawer with Plain-English Explainers (Ergonomic Rules #3 & #5) */}
       {drawerSlip && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-          <div className="h-full w-full max-w-md overflow-y-auto border-l border-slate-800 bg-slate-950 p-6 space-y-6">
+        <div
+          onClick={() => setDrawerSlip(null)}
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="h-full w-full max-w-md overflow-y-auto border-l border-slate-800 bg-slate-950 p-6 space-y-6"
+          >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-semibold text-white">{drawerSlip.employee_name}</h3>
@@ -541,6 +670,7 @@ export function PayrollRunWizard({
             <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm">
               <div className="text-xs font-semibold uppercase text-slate-400">Statutory Deductions</div>
               <div className="flex justify-between"><span>Employee PF (12%)</span><span>{fmtINR(drawerSlip.employee_pf)}</span></div>
+              <div className="flex justify-between"><span>Employee ESIC (0.75%)</span><span>{fmtINR(drawerSlip.employee_esi)}</span></div>
               <div className="flex justify-between"><span>Professional Tax</span><span>{fmtINR(drawerSlip.professional_tax)}</span></div>
               <div className="flex justify-between"><span>Income Tax (Sec 192 TDS)</span><span>{fmtINR(drawerSlip.tds_deducted)}</span></div>
               <p className="pt-2 text-xs text-slate-400">
@@ -559,8 +689,8 @@ export function PayrollRunWizard({
       )}
 
       {showDisburseModal && activeRun && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-950 p-6 space-y-4">
+        <div onClick={() => setShowDisburseModal(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-xl border border-slate-800 bg-slate-950 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-white">Log Salary Disbursement</h3>
               <button aria-label="Close disbursement modal" onClick={() => setShowDisburseModal(false)} className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400">
@@ -568,7 +698,7 @@ export function PayrollRunWizard({
               </button>
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Bank Account COA Code</label>
+              <label className="mb-1 block text-xs text-slate-400">Debit Bank Account (GL Code)</label>
               <input value={bankCoa} onChange={(e) => setBankCoa(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
             </div>
             <div>

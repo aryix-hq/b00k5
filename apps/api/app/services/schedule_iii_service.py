@@ -349,6 +349,8 @@ class ScheduleIIIService:
         short_term_borrowings = Decimal("0.00")
         trade_payables = Decimal("0.00")
         other_current_liabilities = Decimal("0.00")
+        statutory_dues_payable = Decimal("0.00")
+        expenses_and_salaries_payable = Decimal("0.00")
         short_term_provisions = Decimal("0.00")
 
         for it in bs_data.get("equity_items", []):
@@ -362,11 +364,21 @@ class ScheduleIIIService:
         for it in bs_data.get("liability_items", []):
             code = str(it.get("code") or "")
             amt = Decimal(str(it.get("amount") or 0))
-            if code.startswith("203") or code.startswith("204"): trade_payables += amt
-            elif code.startswith("205") or code.startswith("206") or (code.startswith("207") and code not in ["2078", "2079"]): other_current_liabilities += amt
-            elif code.startswith("207") or code.startswith("208"): short_term_provisions += amt
-            elif code.startswith("202"): long_term_borrowings += amt
-            else: other_current_liabilities += amt
+            if code.startswith("203") or code.startswith("204"):
+                trade_payables += amt
+            elif code == "2070":
+                expenses_and_salaries_payable += amt
+                other_current_liabilities += amt
+            elif code.startswith("205") or code.startswith("206") or (code.startswith("207") and code not in ["2078", "2079"]):
+                statutory_dues_payable += amt
+                other_current_liabilities += amt
+            elif code.startswith("207") or code.startswith("208"):
+                short_term_provisions += amt
+            elif code.startswith("202"):
+                long_term_borrowings += amt
+            else:
+                expenses_and_salaries_payable += amt
+                other_current_liabilities += amt
 
         revenue_operations = Decimal("0.00")
         other_income = Decimal("0.00")
@@ -628,6 +640,8 @@ class ScheduleIIIService:
             "short_term_borrowings": short_term_borrowings,
             "trade_payables": trade_payables,
             "other_current_liabilities": other_current_liabilities,
+            "statutory_dues_payable": statutory_dues_payable,
+            "expenses_and_salaries_payable": expenses_and_salaries_payable,
             "short_term_provisions": short_term_provisions,
             "total_shareholders_funds": total_shareholders_funds,
             "total_non_current_liab": total_non_current_liab,
@@ -829,6 +843,8 @@ class ScheduleIIIService:
             short_term_borrowings=comp["short_term_borrowings"],
             trade_payables=comp["trade_payables"],
             other_current_liabilities=comp["other_current_liabilities"],
+            statutory_dues_payable=comp.get("statutory_dues_payable"),
+            expenses_and_salaries_payable=comp.get("expenses_and_salaries_payable"),
             short_term_provisions=comp["short_term_provisions"],
             total_equity_liab=comp["total_equity_liab"],
             net_ppe=comp["net_ppe"],
@@ -1263,6 +1279,8 @@ class ScheduleIIIService:
         prior_loans_and_advances: Decimal = Decimal("0.00"),
         prior_other_current_assets: Decimal = Decimal("0.00"),
         prior_total_assets: Decimal = Decimal("0.00"),
+        statutory_dues_payable: Optional[Decimal] = None,
+        expenses_and_salaries_payable: Optional[Decimal] = None,
         prior_revenue_operations: Decimal = Decimal("0.00"),
         prior_other_income: Decimal = Decimal("0.00"),
         prior_total_rev: Decimal = Decimal("0.00"),
@@ -1760,14 +1778,16 @@ class ScheduleIIIService:
         # Note 7: Other Current Liabilities
         draw_note_header("Note - 7: OTHER CURRENT LIABILITIES")
         c.setFont(font_norm, 8)
+        stat_dues = statutory_dues_payable if statutory_dues_payable is not None else other_current_liabilities
+        sal_exp_payable = expenses_and_salaries_payable if expenses_and_salaries_payable is not None else Decimal("0.00")
         c.drawString(ml + 8, cy, "a) Advance received from customers")
         c.drawRightString(mr - 6, cy, "-")
         cy -= 12
-        c.drawString(ml + 8, cy, "b) Statutory Dues Payable (GST / TDS / Professional Tax)")
-        c.drawRightString(mr - 6, cy, fmt(other_current_liabilities))
+        c.drawString(ml + 8, cy, "b) Statutory Dues Payable (GST / TDS / EPF / ESIC / PT)")
+        c.drawRightString(mr - 6, cy, fmt(stat_dues))
         cy -= 12
-        c.drawString(ml + 8, cy, "c) Expenses & Professional Fees Payable")
-        c.drawRightString(mr - 6, cy, "-")
+        c.drawString(ml + 8, cy, "c) Salaries, Expenses & Professional Fees Payable")
+        c.drawRightString(mr - 6, cy, fmt(sal_exp_payable) if sal_exp_payable != Decimal("0.00") else "-")
         cy -= 12
         draw_note_total("Total Other Current Liabilities", fmt(other_current_liabilities))
 

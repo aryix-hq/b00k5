@@ -429,9 +429,11 @@ class PayrollService:
                 professional_tax=pt * Decimal("12"),
             )
             incremental_onetime_tds = max(Decimal("0.00"), annual_tds_total - annual_tds_recurring)
-            monthly_tds = round_curr(annual_tds_recurring / Decimal("12")) + round_curr(incremental_onetime_tds)
+            months_in_fy = Decimal("12")
+            monthly_tds = round_curr(annual_tds_recurring / months_in_fy) + round_curr(incremental_onetime_tds)
         else:
-            monthly_tds = round_curr(annual_tds_recurring / Decimal("12"))
+            months_in_fy = Decimal("12")
+            monthly_tds = round_curr(annual_tds_recurring / months_in_fy)
 
         # 6. Deductions & Net Pay
         lwf = Decimal("0.00")

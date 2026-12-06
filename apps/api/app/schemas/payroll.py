@@ -92,6 +92,7 @@ class EmployeeUpdate(BaseModel):
 class EmployeeResponse(EmployeeBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
+    email: str
     full_name: str
     bank_verified: bool = False
     bank_verified_name: Optional[str] = None
@@ -374,6 +375,7 @@ class ContractorUpdate(BaseModel):
 class ContractorResponse(ContractorBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
+    email: str
     bank_verified: bool = False
     bank_verified_name: Optional[str] = None
     razorpayx_contact_id: Optional[str] = None

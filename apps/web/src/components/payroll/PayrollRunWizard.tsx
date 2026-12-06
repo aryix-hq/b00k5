@@ -55,6 +55,7 @@ export interface WizardPayslip {
   total_deductions: number;
   net_salary: number;
   payout_status: string;
+  payout_link_url?: string | null;
 }
 
 export interface WizardPayrollRun {
@@ -492,7 +493,43 @@ export function PayrollRunWizard({
 
       {/* Ergonomic Rule #3: Inline Tabular LOP/Bonus/Reimbursement Grid */}
       {activeRun?.payslips && activeRun.payslips.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
+        <div className="space-y-3">
+          {(activeRun.status === 'draft' || activeRun.status === 'calculated') && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/40 px-4 py-2.5">
+              <span className="text-xs text-slate-400">
+                Bulk upload LOP days, Bonus &amp; Reimbursements via CSV (<code className="text-slate-300">employee_code,loss_of_pay_days,bonus_or_arrears,reimbursement_amount</code>)
+              </span>
+              <label className="min-h-11 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-medium text-white hover:bg-slate-700">
+                <Download className="h-3.5 w-3.5 rotate-180" /> Upload LOP / Bonus CSV
+                <input
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f || !activeRun) return;
+                    try {
+                      const fd = new FormData();
+                      fd.append('file', f);
+                      const res = await fetchRawApi(`/api/v1/payroll/runs/${activeRun.id}/import-adjustments-csv`, {
+                        method: 'POST',
+                        body: fd,
+                      });
+                      if (!res.ok) throw new Error('CSV import failed');
+                      const data = await res.json();
+                      await onSelectRun(activeRun.id);
+                      showToast(`Updated ${data.updated_count} payslip(s) from CSV`, 'success');
+                    } catch (err: unknown) {
+                      showToast(err instanceof Error ? err.message : 'CSV import failed', 'error');
+                    } finally {
+                      e.target.value = '';
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          )}
+          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase text-slate-400">
               <tr>
@@ -625,8 +662,9 @@ export function PayrollRunWizard({
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -691,6 +729,17 @@ export function PayrollRunWizard({
             >
               <Download className="h-4 w-4" /> Download Payslip PDF
             </button>
+
+            {drawerSlip.payout_link_url && (
+              <a
+                href={drawerSlip.payout_link_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-11 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-sky-700 bg-sky-950/40 text-sm font-medium text-sky-200 hover:bg-sky-900/50"
+              >
+                Open RazorpayX Payout Link
+              </a>
+            )}
           </div>
         </div>
       )}

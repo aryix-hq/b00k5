@@ -39,6 +39,10 @@ class Employee(Base):
     bank_account_number = Column(String(34), nullable=False)
     bank_ifsc_code = Column(String(11), nullable=False)
     bank_name = Column(String(100), nullable=False)
+    bank_verified = Column(Boolean, default=False, nullable=False)
+    bank_verified_name = Column(String(150), nullable=True)
+    razorpayx_contact_id = Column(String(64), nullable=True)
+    razorpayx_fund_account_id = Column(String(64), nullable=True)
     tax_regime = Column(
         SQLEnum('new_115bac', 'old_regime', name="tax_regime_enum"),
         default='new_115bac',
@@ -182,6 +186,8 @@ class Payslip(Base):
     payout_status = Column(String(20), default='unpaid', nullable=False)
     payout_utr = Column(String(64), nullable=True)
     payout_date = Column(Date, nullable=True)
+    payout_link_id = Column(String(64), nullable=True)
+    payout_link_url = Column(String(512), nullable=True)
     pdf_vault_path = Column(String(512), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
@@ -242,6 +248,10 @@ class Contractor(Base):
     bank_name = Column(String(100), nullable=False)
     bank_account_number = Column(String(34), nullable=False)
     bank_ifsc_code = Column(String(11), nullable=False)
+    bank_verified = Column(Boolean, default=False, nullable=False)
+    bank_verified_name = Column(String(150), nullable=True)
+    razorpayx_contact_id = Column(String(64), nullable=True)
+    razorpayx_fund_account_id = Column(String(64), nullable=True)
     status = Column(String(20), default='active', nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

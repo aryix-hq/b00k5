@@ -322,8 +322,12 @@ export function PeopleDirectory({
                     <td className="px-4 py-3 text-slate-300">Full-Time</td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-300">{e.pan_number || 'Missing'}</td>
                     <td className="px-4 py-3">
-                      {bankReady ? (
+                      {(e as WizardEmployee & { bank_verified?: boolean }).bank_verified ? (
                         <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                          <UserCheck className="h-3.5 w-3.5" /> Penny-Drop Verified
+                        </span>
+                      ) : bankReady ? (
+                        <span className="inline-flex items-center gap-1 text-xs text-sky-300">
                           <UserCheck className="h-3.5 w-3.5" /> Ready
                         </span>
                       ) : (
@@ -331,6 +335,22 @@ export function PeopleDirectory({
                       )}
                     </td>
                     <td className="px-4 py-3 text-right space-x-2">
+                      {bankReady && !(e as WizardEmployee & { bank_verified?: boolean }).bank_verified && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              await fetchApi(`/api/v1/payroll/employees/${e.id}/verify-bank`, { method: 'POST' });
+                              showToast('Penny-Drop bank verification initiated', 'success');
+                              await onRefresh();
+                            } catch (err: unknown) {
+                              showToast(err instanceof Error ? err.message : 'Bank verification failed', 'error');
+                            }
+                          }}
+                          className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-sky-700 px-3 text-xs text-sky-200 hover:bg-sky-950/40"
+                        >
+                          Verify Bank
+                        </button>
+                      )}
                       <button
                         onClick={() => openEmpDrawer(e)}
                         className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-slate-200 hover:bg-slate-800"
@@ -342,6 +362,12 @@ export function PeopleDirectory({
                         className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-emerald-300 hover:bg-slate-800"
                       >
                         <Download className="h-3.5 w-3.5" /> Form 16
+                      </button>
+                      <button
+                        onClick={() => downloadPdf(`/api/v1/payroll/employees/${e.id}/form-16/traces-json`, `Form16_TRACES_${e.employee_code}.json`)}
+                        className="min-h-11 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 text-xs text-slate-300 hover:bg-slate-800"
+                      >
+                        TRACES JSON
                       </button>
                     </td>
                   </tr>

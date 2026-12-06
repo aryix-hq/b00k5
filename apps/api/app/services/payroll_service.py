@@ -1240,6 +1240,19 @@ class PayrollService:
         final_tds = tot_tds if tot_tds > Decimal("0.00") else annual_tax
 
         # Fetch real Section 192 TDSDeduction / ITNS 281 challan records instead of synthetic Q1 placeholder
+        from app.models.tds import TDSChallan
+        fy_clean = active_fy.replace("FY ", "").strip()
+        if len(fy_clean) == 9 and fy_clean[4] == "-":
+            fy_short = f"{fy_clean[:4]}-{fy_clean[7:9]}"
+            fy_long = fy_clean
+        elif len(fy_clean) == 7 and fy_clean[4] == "-":
+            fy_short = fy_clean
+            fy_long = f"{fy_clean[:4]}-20{fy_clean[5:7]}"
+        else:
+            fy_short = fy_clean
+            fy_long = fy_clean
+        fy_variants = list({fy_short, fy_long, f"FY {fy_short}", f"FY {fy_long}"})
+
         tds_rows = (
             await session.execute(
                 select(TDSDeduction).where(
@@ -1247,39 +1260,77 @@ class PayrollService:
                         TDSDeduction.tenant_id == emp.tenant_id,
                         TDSDeduction.deductee_pan == emp.pan_number,
                         TDSDeduction.section == "192",
-                        TDSDeduction.fiscal_year == active_fy,
+                        TDSDeduction.fiscal_year.in_(fy_variants),
                     )
                 ).order_by(TDSDeduction.quarter.asc())
             )
         ).scalars().all()
+        challan_ids = [tr.tds_challan_id for tr in tds_rows if tr.tds_challan_id]
+        challan_map: Dict[uuid.UUID, TDSChallan] = {}
+        if challan_ids:
+            ch_rows = (await session.execute(select(TDSChallan).where(TDSChallan.id.in_(challan_ids)))).scalars().all()
+            challan_map = {c.id: c for c in ch_rows}
+
+        oltas_challans: List[Dict[str, Any]] = []
         if tds_rows:
             q_map: Dict[str, Dict[str, Any]] = {}
             for tr in tds_rows:
                 q_key = tr.quarter or "Q1"
+                ch = challan_map.get(tr.tds_challan_id) if tr.tds_challan_id else None
                 if q_key not in q_map:
                     q_map[q_key] = {
                         "quarter": q_key,
-                        "receipt_no": str(tr.tds_challan_id)[:12] if tr.tds_challan_id else "CHALLAN PENDING",
+                        "receipt_no": ch.challan_serial_no if ch else "CHALLAN PENDING",
+                        "bsr_code": ch.bsr_code if ch else None,
+                        "challan_date": ch.payment_date.isoformat() if ch else None,
+                        "oltas_status": "Matched" if ch else "Pending Deposit",
                         "amount_deducted": 0.0,
                         "amount_deposited": 0.0,
                     }
                 q_map[q_key]["amount_deducted"] += float(tr.tds_amount or 0)
                 if tr.status == "DEPOSITED":
                     q_map[q_key]["amount_deposited"] += float(tr.tds_amount or 0)
+                if ch and not any(o["challan_serial_no"] == ch.challan_serial_no for o in oltas_challans):
+                    oltas_challans.append({
+                        "bsr_code": ch.bsr_code,
+                        "payment_date": ch.payment_date.isoformat(),
+                        "challan_serial_no": ch.challan_serial_no,
+                        "status": "Matched",
+                        "amount": float(ch.total_amount),
+                    })
             quarters = list(q_map.values())
         elif final_tds > Decimal("0.00"):
             quarters = [
-                {"quarter": "FY-YTD", "receipt_no": "CHALLAN PENDING", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
+                {"quarter": "FY-YTD", "receipt_no": "CHALLAN PENDING", "oltas_status": "Pending Deposit", "amount_deducted": float(final_tds), "amount_deposited": 0.0},
             ]
         else:
             quarters = []
+
+        try:
+            fy_s_yr = int(fy_short[:4])
+            fy_start = date(fy_s_yr, 4, 1)
+            fy_end = date(fy_s_yr + 1, 3, 31)
+        except Exception:
+            fy_start = date(2026, 4, 1)
+            fy_end = date(2027, 3, 31)
+        period_from = max(fy_start, emp.date_of_joining) if emp.date_of_joining else fy_start
+        period_to = min(fy_end, emp.date_of_exit) if emp.date_of_exit else fy_end
 
         tenant_name = tenant.legal_name if tenant else "Company"
         tenant_pan = tenant.pan if tenant else "N/A"
         tenant_tan = ((tenant.statutory_profile or {}).get("tan") or "N/A") if tenant else "N/A"
         tenant_addr = (tenant.registered_office or "N/A") if tenant else "N/A"
+        cert_no = f"TRACES-{fy_short.replace('-', '')}-{(emp.pan_number or 'XXXXX')[:5]}"
+
+        sec_80c_eff = Decimal("0.00") if regime == "new_115bac" else min(v_80c_val, Decimal("150000.00"))
+        sec_80d_eff = Decimal("0.00") if regime == "new_115bac" else min(v_80d_val, Decimal("50000.00"))
+        sec_24b_eff = Decimal("0.00") if regime == "new_115bac" else min(v_24b_val, Decimal("200000.00"))
 
         return {
+            "traces_schema_version": "TRACES-FORM16-2025.1",
+            "certificate_number": cert_no,
+            "period_from": period_from.isoformat(),
+            "period_to": period_to.isoformat(),
             "employee_id": str(employee_id),
             "employee_name": f"{emp.first_name} {emp.last_name}".strip(),
             "employee_code": emp.employee_code,
@@ -1293,17 +1344,23 @@ class PayrollService:
             "assessment_year": ay,
             "tax_regime": regime,
             "gross_salary": float(gross_salary),
+            "hra_exemption_10_13a": float(hra_ex),
             "standard_deduction": float(std_ded),
             "professional_tax": float(pt_ded),
             "net_salary_under_sec_16": float(net_sal_16),
+            "sec_80c_deduction": float(sec_80c_eff),
+            "sec_80d_deduction": float(sec_80d_eff),
+            "sec_24b_deduction": float(sec_24b_eff),
             "deductions_chapter_vi_a": float(via_ded),
             "total_taxable_income": float(taxable_income),
             "tax_on_total_income": float(tax_on_income),
             "rebate_87a": float(rebate_87a),
+            "surcharge": float(tax_breakdown["surcharge"]),
             "health_and_education_cess": float(cess),
             "total_tax_payable": float(annual_tax),
             "total_tax_deducted": float(final_tds),
-            "quarterly_tds_summary": quarters
+            "quarterly_tds_summary": quarters,
+            "oltas_challans": oltas_challans,
         }
 
     @staticmethod

@@ -93,6 +93,10 @@ class EmployeeResponse(EmployeeBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
     full_name: str
+    bank_verified: bool = False
+    bank_verified_name: Optional[str] = None
+    razorpayx_contact_id: Optional[str] = None
+    razorpayx_fund_account_id: Optional[str] = None
     salary_structures: List[SalaryStructureResponse] = []
     created_at: datetime
     updated_at: datetime
@@ -137,6 +141,8 @@ class PayslipResponse(BaseModel):
     payout_status: str
     payout_utr: Optional[str] = None
     payout_date: Optional[date] = None
+    payout_link_id: Optional[str] = None
+    payout_link_url: Optional[str] = None
     pdf_vault_path: Optional[str] = None
     created_at: datetime
 
@@ -286,6 +292,10 @@ class EmployeeTaxDeclarationResponse(EmployeeTaxDeclarationBase):
 
 
 class Form16Response(BaseModel):
+    traces_schema_version: str = "TRACES-FORM16-2025.1"
+    certificate_number: Optional[str] = None
+    period_from: Optional[str] = None
+    period_to: Optional[str] = None
     employee_id: uuid.UUID
     employee_name: str
     employee_code: str
@@ -299,17 +309,23 @@ class Form16Response(BaseModel):
     assessment_year: str
     tax_regime: str
     gross_salary: Decimal
+    hra_exemption_10_13a: Decimal = Decimal("0.00")
     standard_deduction: Decimal
     professional_tax: Decimal
     net_salary_under_sec_16: Decimal
+    sec_80c_deduction: Decimal = Decimal("0.00")
+    sec_80d_deduction: Decimal = Decimal("0.00")
+    sec_24b_deduction: Decimal = Decimal("0.00")
     deductions_chapter_vi_a: Decimal
     total_taxable_income: Decimal
     tax_on_total_income: Decimal
     rebate_87a: Decimal
+    surcharge: Decimal = Decimal("0.00")
     health_and_education_cess: Decimal
     total_tax_payable: Decimal
     total_tax_deducted: Decimal
     quarterly_tds_summary: List[dict] = []
+    oltas_challans: List[dict] = []
 
 
 class ContractorBase(BaseModel):
@@ -352,6 +368,10 @@ class ContractorUpdate(BaseModel):
 class ContractorResponse(ContractorBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
+    bank_verified: bool = False
+    bank_verified_name: Optional[str] = None
+    razorpayx_contact_id: Optional[str] = None
+    razorpayx_fund_account_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

@@ -258,6 +258,10 @@ flowchart TD
 - `GET /payslips/{payslip_id}/pdf`
 - `GET /statutory/form-24q`
 - `POST /statutory/remit-challan`
+- `GET /employees/{employee_id}/form-16/traces-json`
+- `POST /employees/{employee_id}/verify-bank`
+- `POST /contractors/{contractor_id}/verify-bank`
+- `POST /runs/{run_id}/import-adjustments-csv`
 - `POST /webhooks/razorpayx`
 - `GET /runs/{run_id}/export/bank-cms`
 - `GET /runs/{run_id}/export/epfo-ecr`

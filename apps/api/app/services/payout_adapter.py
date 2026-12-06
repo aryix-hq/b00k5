@@ -23,6 +23,7 @@ class PayoutRecipient:
     account_number: str
     ifsc_code: str
     net_amount: Decimal
+    fund_account_id: Optional[str] = None
 
 
 @dataclass
@@ -31,6 +32,7 @@ class PayoutResult:
     status: str  # "queued" | "processed" | "failed" | "csv_ready" | "payout_link_issued"
     provider_ref: Optional[str] = None
     utr: Optional[str] = None
+    short_url: Optional[str] = None
     error: Optional[str] = None
 
 
@@ -123,6 +125,7 @@ class RazorpayXPayoutAdapter:
                                 payslip_id=rec.payslip_id,
                                 status="payout_link_issued",
                                 provider_ref=data.get("id"),
+                                short_url=data.get("short_url"),
                             )
                         )
                     else:
@@ -135,33 +138,37 @@ class RazorpayXPayoutAdapter:
                         )
                     continue
 
+                payout_body: Dict[str, Any] = {
+                    "account_number": self.source_account_number,
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "mode": "IMPS",
+                    "purpose": "salary",
+                    "queue_if_low_balance": True,
+                    "reference_id": str(rec.payslip_id),
+                }
+                if rec.fund_account_id:
+                    payout_body["fund_account_id"] = rec.fund_account_id
+                else:
+                    payout_body["fund_account"] = {
+                        "account_type": "bank_account",
+                        "bank_account": {
+                            "name": rec.name,
+                            "ifsc": rec.ifsc_code,
+                            "account_number": rec.account_number,
+                        },
+                        "contact": {
+                            "name": rec.name,
+                            "email": rec.email,
+                            "type": "employee",
+                            "reference_id": str(rec.employee_id),
+                        },
+                    }
                 resp = await client.post(
                     f"{self.BASE_URL}/payouts",
                     auth=auth,
                     headers={"X-Payout-Idempotency": idem_key},
-                    json={
-                        "account_number": self.source_account_number,
-                        "amount": amount_paise,
-                        "currency": "INR",
-                        "mode": "IMPS",
-                        "purpose": "salary",
-                        "fund_account": {
-                            "account_type": "bank_account",
-                            "bank_account": {
-                                "name": rec.name,
-                                "ifsc": rec.ifsc_code,
-                                "account_number": rec.account_number,
-                            },
-                            "contact": {
-                                "name": rec.name,
-                                "email": rec.email,
-                                "type": "employee",
-                                "reference_id": str(rec.employee_id),
-                            },
-                        },
-                        "queue_if_low_balance": True,
-                        "reference_id": str(rec.payslip_id),
-                    },
+                    json=payout_body,
                 )
                 if resp.status_code in (200, 201):
                     data = resp.json()
@@ -182,3 +189,60 @@ class RazorpayXPayoutAdapter:
                         )
                     )
         return results
+
+    async def sync_contact_and_fund_account(
+        self,
+        name: str,
+        email: str,
+        account_number: str,
+        ifsc_code: str,
+        reference_id: str,
+        contact_type: str = "employee",
+    ) -> Dict[str, Optional[str]]:
+        """Creates/syncs Contact and Fund Account in RazorpayX and returns their IDs."""
+        auth = (self.key_id, self.key_secret)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            c_resp = await client.post(
+                f"{self.BASE_URL}/contacts",
+                auth=auth,
+                json={"name": name, "email": email, "type": contact_type, "reference_id": reference_id},
+            )
+            if c_resp.status_code not in (200, 201):
+                raise ValueError(f"RazorpayX contact sync failed ({c_resp.status_code})")
+            contact_id = c_resp.json().get("id")
+
+            fa_resp = await client.post(
+                f"{self.BASE_URL}/fund_accounts",
+                auth=auth,
+                json={
+                    "contact_id": contact_id,
+                    "account_type": "bank_account",
+                    "bank_account": {"name": name, "ifsc": ifsc_code, "account_number": account_number},
+                },
+            )
+            if fa_resp.status_code not in (200, 201):
+                raise ValueError(f"RazorpayX fund_account sync failed ({fa_resp.status_code})")
+            return {"contact_id": contact_id, "fund_account_id": fa_resp.json().get("id")}
+
+    async def verify_bank_account(
+        self,
+        fund_account_id: str,
+        reference_id: str,
+    ) -> Dict[str, Any]:
+        """Initiates ₹1 Penny-Drop validation via RazorpayX Fund Account Validation API."""
+        auth = (self.key_id, self.key_secret)
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{self.BASE_URL}/fund_accounts/validations",
+                auth=auth,
+                json={
+                    "account_number": self.source_account_number,
+                    "fund_account": {"id": fund_account_id},
+                    "amount": 100,
+                    "currency": "INR",
+                    "notes": {"reference_id": reference_id},
+                },
+            )
+            if resp.status_code not in (200, 201):
+                raise ValueError(f"Penny-Drop validation failed ({resp.status_code})")
+            return resp.json()

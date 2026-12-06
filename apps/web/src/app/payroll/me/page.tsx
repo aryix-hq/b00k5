@@ -374,7 +374,7 @@ export default function EmployeeSelfServicePage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs text-slate-400">Landlord PAN (if rent &gt; ₹1L/yr)</label>
-                    <input maxLength={10} placeholder="ABCDE1234F" value={decLandlordPan} onChange={(e) => setDecLandlordPan(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm font-mono text-white" />
+                    <input maxLength={10} placeholder="10-character PAN" value={decLandlordPan} onChange={(e) => setDecLandlordPan(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm font-mono text-white" />
                   </div>
                   <div className="flex items-end">
                     <label className="min-h-11 inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -394,7 +394,7 @@ export default function EmployeeSelfServicePage() {
                       }}
                       className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-300"
                     />
-                    {proofPath && <p className="mt-1 text-[11px] text-emerald-400">Uploaded: {proofPath}</p>}
+                    {proofPath && <p className="mt-1 text-xs text-emerald-400">Uploaded: {proofPath}</p>}
                   </div>
                 </div>
                 <button

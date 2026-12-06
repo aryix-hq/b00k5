@@ -603,7 +603,7 @@ class PDFService:
         if not quarters:
             if tot_tax_deducted > 0:
                 quarters = [
-                    {"quarter": "Full Year (Consolidated)", "receipt_no": "PENDING TRACES SYNC", "amount_deducted": tot_tax_deducted, "amount_deposited": tot_tax_deducted}
+                    {"quarter": "Full Year (Consolidated)", "receipt_no": "CHALLAN PENDING", "amount_deducted": tot_tax_deducted, "amount_deposited": 0.0}
                 ]
             else:
                 quarters = [

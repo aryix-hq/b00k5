@@ -598,12 +598,15 @@ class PDFService:
         cess = float(form_16_data.get("health_and_education_cess") or 0.0)
         tot_tax_payable = float(form_16_data.get("total_tax_payable") or 0.0)
         tot_tax_deducted = float(form_16_data.get("total_tax_deducted") or 0.0)
+        hra_ex_10 = float(form_16_data.get("hra_exemption_10_13a") or 0.0)
+        surcharge_amt = float(form_16_data.get("surcharge") or 0.0)
+        cert_no = str(form_16_data.get("certificate_number") or f"CERT-{emp_pan[-4:]}-{ay[:4]}")
 
         quarters = form_16_data.get("quarterly_tds_summary")
         if not quarters:
             if tot_tax_deducted > 0:
                 quarters = [
-                    {"quarter": "Full Year (Consolidated)", "receipt_no": "PENDING TRACES SYNC", "amount_deducted": tot_tax_deducted, "amount_deposited": tot_tax_deducted}
+                    {"quarter": "Full Year (Consolidated)", "receipt_no": "CHALLAN PENDING", "amount_deducted": tot_tax_deducted, "amount_deposited": 0.0}
                 ]
             else:
                 quarters = [
@@ -744,7 +747,7 @@ class PDFService:
         c.rect(margin_l + 10, bar_y - 18, width - 20, 20, fill=1, stroke=0)
         c.setFont(font_bold, 8.5)
         c.setFillColor(colors.white)
-        c.drawString(margin_l + 20, bar_y - 12, f"CIT (TDS) Jurisdiction: Range 1(1), Bangalore  |  Tax Regime: {regime.replace('_', ' ').upper()}  |  Certificate No: CERT-{emp_pan[-4:]}-{ay[:4]}")
+        c.drawString(margin_l + 20, bar_y - 12, f"Tax Regime: {regime.replace('_', ' ').upper()}  |  Certificate No: {cert_no}")
 
         # Part A Table: Quarterly Breakdown
         tbl_top = bar_y - 45
@@ -776,14 +779,15 @@ class PDFService:
             c.drawRightString(margin_r - 20, row_y + 6, format_inr(float(q.get("amount_deposited", 0.0))))
 
         # Total Row
+        tot_deposited = sum(float(q.get("amount_deposited") or 0.0) for q in quarters)
         row_y -= 22
         c.setFillColor(c_bg)
         c.rect(margin_l + 10, row_y, width - 20, 22, fill=1, stroke=1)
         c.setFont(font_bold, 8.5)
         c.setFillColor(c_primary)
-        c.drawString(margin_l + 20, row_y + 7, "Total TDS Deposited:")
+        c.drawString(margin_l + 20, row_y + 7, "Total TDS Deducted / Deposited:")
         c.drawRightString(margin_l + 350, row_y + 7, format_inr(tot_tax_deducted))
-        c.drawRightString(margin_r - 20, row_y + 7, format_inr(tot_tax_deducted))
+        c.drawRightString(margin_r - 20, row_y + 7, format_inr(tot_deposited))
 
         # Verification Statement
         ver_y = row_y - 45
@@ -856,27 +860,30 @@ class PDFService:
         c.drawString(margin_l + 20, comp_y - 12, "Particulars")
         c.drawRightString(margin_r - 20, comp_y - 12, "Amount (Rs.)")
 
+        slab_tax_gross = max(0.0, tax_on_inc + rebate_87a - surcharge_amt)
+        net_diff = tot_tax_payable - tot_tax_deducted
+        net_diff_str = format_inr(net_diff) if net_diff >= 0 else f"({format_inr(abs(net_diff))})"
         items = [
             ("1. Gross Salary", "", True),
             ("   (a) Salary as per provisions contained in sec 17(1)", format_inr(gross_salary), False),
             ("   (b) Value of perquisites under section 17(2)", format_inr(0.0), False),
             ("   (c) Profits in lieu of salary under section 17(3)", format_inr(0.0), False),
             ("   Total Gross Salary", format_inr(gross_salary), True),
-            ("2. Less: Allowances to the extent exempt under section 10", format_inr(0.0), False),
-            ("3. Balance (1 - 2)", format_inr(gross_salary), True),
+            ("2. Less: Allowances exempt u/s 10 (incl. 10(13A) HRA)", format_inr(hra_ex_10), False),
+            ("3. Balance (1 - 2)", format_inr(max(0.0, gross_salary - hra_ex_10)), True),
             ("4. Deductions under Section 16:", "", True),
             ("   (a) Standard deduction under section 16(ia)", format_inr(std_ded), False),
             ("   (b) Tax on employment (Professional Tax) under section 16(iii)", format_inr(pt), False),
             ("   Total Deductions under Section 16", format_inr(std_ded + pt), True),
             ("5. Income chargeable under the head 'Salaries' (3 - 4)", format_inr(net_sal_16), True),
-            ("6. Deductions under Chapter VI-A (80C, 80D, etc.)", format_inr(via_ded), False),
+            ("6. Deductions under Chapter VI-A (80C, 80D, 24b, etc.)", format_inr(via_ded), False),
             ("7. Total Taxable Income (5 - 6)", format_inr(taxable_inc), True),
-            ("8. Tax on Total Income", format_inr(tax_on_inc), False),
+            ("8. Tax on Total Income (before Rebate 87A)", format_inr(slab_tax_gross), False),
             ("9. Less: Rebate under Section 87A", format_inr(rebate_87a), False),
-            ("10. Health and Education Cess @ 4%", format_inr(cess), False),
+            ("10. Add: Surcharge & Health/Education Cess @ 4%", format_inr(surcharge_amt + cess), False),
             ("11. Total Tax Payable (8 - 9 + 10)", format_inr(tot_tax_payable), True),
             ("12. Less: Tax Deducted at Source (TDS u/s 192)", format_inr(tot_tax_deducted), True),
-            ("13. Net Tax Payable / (Refundable)", format_inr(max(0.0, tot_tax_payable - tot_tax_deducted)), True),
+            ("13. Net Tax Payable / (Refundable)", net_diff_str, True),
         ]
 
         row_y = comp_y - 18
@@ -1143,6 +1150,114 @@ class PDFService:
         c.drawString(margin_l + 10, 48, "Form 16A Generated by b00k5 Financial OS • Section 194C / 194J Statutory Invariant • TRACES Compliant")
         c.drawRightString(margin_r - 10, 48, "Page 1 of 1")
 
+        c.save()
+        buf.seek(0)
+        return buf.getvalue()
+
+    @staticmethod
+    def generate_payslip_pdf(payslip_data: Dict[str, Any]) -> bytes:
+        """Generates an Indian statutory Salary Payslip PDF (ReportLab) for employee download."""
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib import colors
+
+        buf = io.BytesIO()
+        c = canvas.Canvas(buf, pagesize=A4)
+        w, h = A4
+        ml, mr = 42, w - 42
+        font_bold = "Helvetica-Bold"
+        font_norm = "Helvetica"
+
+        c.setFillColor(colors.HexColor("#0f172a"))
+        c.rect(0, h - 88, w, 88, fill=1, stroke=0)
+        c.setFillColor(colors.white)
+        c.setFont(font_bold, 15)
+        c.drawString(ml, h - 36, str(payslip_data.get("company_name") or "b00k5 Financial OS"))
+        c.setFont(font_norm, 9)
+        c.setFillColor(colors.HexColor("#94a3b8"))
+        c.drawString(ml, h - 52, f"PAN: {payslip_data.get('company_pan', 'N/A')}  |  TAN: {payslip_data.get('company_tan', 'N/A')}")
+        c.setFillColor(colors.HexColor("#34d399"))
+        c.setFont(font_bold, 11)
+        c.drawRightString(mr, h - 36, f"PAYSLIP · {payslip_data.get('period_label', '')}")
+        c.setFont(font_norm, 9)
+        c.setFillColor(colors.HexColor("#cbd5e1"))
+        c.drawRightString(mr, h - 52, str(payslip_data.get("payslip_number", "")))
+
+        cy = h - 115
+        c.setFillColor(colors.HexColor("#0f172a"))
+        c.setFont(font_bold, 10)
+        c.drawString(ml, cy, f"{payslip_data.get('employee_name', '')} ({payslip_data.get('employee_code', '')})")
+        c.setFont(font_norm, 9)
+        c.drawRightString(mr, cy, f"Paid Days: {payslip_data.get('paid_days', 30)} / {payslip_data.get('total_days', 30)}  |  LOP: {payslip_data.get('loss_of_pay_days', 0)}")
+        cy -= 16
+        c.drawString(ml, cy, f"Designation: {payslip_data.get('designation', 'N/A')}  |  PAN: {payslip_data.get('pan_number', 'N/A')}")
+        c.drawRightString(mr, cy, f"UAN: {payslip_data.get('uan_number') or 'N/A'}  |  ESIC: {payslip_data.get('esic_number') or 'N/A'}")
+        cy -= 14
+        c.drawString(ml, cy, f"Bank: {payslip_data.get('bank_name', 'N/A')} · A/c {payslip_data.get('bank_account_number', 'N/A')}")
+        c.drawRightString(mr, cy, f"Regime: {payslip_data.get('tax_regime', 'new_115bac')}")
+
+        cy -= 22
+        c.setStrokeColor(colors.HexColor("#cbd5e1"))
+        c.line(ml, cy, mr, cy)
+        cy -= 18
+
+        def fmt_inr(v: Any) -> str:
+            return f"INR {float(v or 0):,.2f}"
+
+        col_mid = (ml + mr) / 2
+        c.setFont(font_bold, 9.5)
+        c.drawString(ml, cy, "EARNINGS")
+        c.drawRightString(col_mid - 16, cy, "AMOUNT")
+        c.drawString(col_mid + 16, cy, "DEDUCTIONS")
+        c.drawRightString(mr, cy, "AMOUNT")
+        cy -= 14
+        c.setFont(font_norm, 9)
+
+        earnings = [
+            ("Basic Salary", payslip_data.get("basic_earned", 0)),
+            ("House Rent Allowance (HRA)", payslip_data.get("hra_earned", 0)),
+            ("DA / Conveyance / Special", float(payslip_data.get("da_earned", 0) or 0) + float(payslip_data.get("conveyance_earned", 0) or 0) + float(payslip_data.get("special_allowance_earned", 0) or 0)),
+            ("Bonus / Arrears", payslip_data.get("bonus_or_arrears", 0)),
+            ("Tax-Exempt Reimbursement", payslip_data.get("reimbursement_amount", 0)),
+        ]
+        deductions = [
+            ("Employee PF (12%)", payslip_data.get("employee_pf", 0)),
+            ("Employee ESIC (0.75%)", payslip_data.get("employee_esi", 0)),
+            ("Professional Tax", payslip_data.get("professional_tax", 0)),
+            ("TDS u/s 192 (Income Tax)", payslip_data.get("tds_deducted", 0)),
+            ("LWF / Other Deductions", float(payslip_data.get("lwf_deducted", 0) or 0) + float(payslip_data.get("other_deductions", 0) or 0)),
+        ]
+        for idx in range(max(len(earnings), len(deductions))):
+            if idx < len(earnings):
+                c.drawString(ml, cy, earnings[idx][0])
+                c.drawRightString(col_mid - 16, cy, fmt_inr(earnings[idx][1]))
+            if idx < len(deductions):
+                c.drawString(col_mid + 16, cy, deductions[idx][0])
+                c.drawRightString(mr, cy, fmt_inr(deductions[idx][1]))
+            cy -= 15
+
+        cy -= 8
+        c.line(ml, cy, mr, cy)
+        cy -= 16
+        c.setFont(font_bold, 9.5)
+        c.drawString(ml, cy, "Total Gross Earnings")
+        c.drawRightString(col_mid - 16, cy, fmt_inr(payslip_data.get("gross_earnings", 0)))
+        c.drawString(col_mid + 16, cy, "Total Deductions")
+        c.drawRightString(mr, cy, fmt_inr(payslip_data.get("total_deductions", 0)))
+
+        cy -= 28
+        net_val = float(payslip_data.get("net_salary", 0) or 0)
+        c.setFillColor(colors.HexColor("#ecfdf5"))
+        c.rect(ml, cy - 12, mr - ml, 34, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor("#065f46"))
+        c.setFont(font_bold, 11)
+        c.drawString(ml + 10, cy + 2, f"NET TAKE-HOME PAY: {fmt_inr(net_val)}")
+        c.setFont(font_norm, 8)
+        c.drawString(ml + 10, cy - 8, f"In Words: {number_to_words_inr(net_val)}")
+
+        c.setFillColor(colors.HexColor("#64748b"))
+        c.setFont(font_norm, 7.5)
+        c.drawString(ml, 42, "System-generated payslip by b00k5 Financial OS • Compliant with Income Tax Act, EPF Act 1952, ESI Act 1948")
         c.save()
         buf.seek(0)
         return buf.getvalue()

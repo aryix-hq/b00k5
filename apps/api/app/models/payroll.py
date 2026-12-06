@@ -39,6 +39,10 @@ class Employee(Base):
     bank_account_number = Column(String(34), nullable=False)
     bank_ifsc_code = Column(String(11), nullable=False)
     bank_name = Column(String(100), nullable=False)
+    bank_verified = Column(Boolean, default=False, nullable=False)
+    bank_verified_name = Column(String(150), nullable=True)
+    razorpayx_contact_id = Column(String(64), nullable=True)
+    razorpayx_fund_account_id = Column(String(64), nullable=True)
     tax_regime = Column(
         SQLEnum('new_115bac', 'old_regime', name="tax_regime_enum"),
         default='new_115bac',
@@ -106,6 +110,7 @@ class PayrollRun(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     run_number = Column(String(32), nullable=False)
+    run_type = Column(String(20), default='regular', nullable=False)
     month = Column(Integer, nullable=False)
     year = Column(Integer, nullable=False)
     fiscal_year = Column(String(32), nullable=False)
@@ -169,6 +174,10 @@ class Payslip(Base):
     other_deductions = Column(Numeric(15, 2), default=0.00, nullable=False)
     reimbursement_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     is_final_settlement = Column(Boolean, default=False, nullable=False)
+    gratuity_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    leave_encashment_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    advance_emi_deducted = Column(Numeric(15, 2), default=0.00, nullable=False)
+    notice_recovery_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     total_deductions = Column(Numeric(15, 2), default=0.00, nullable=False)
     net_salary = Column(Numeric(15, 2), default=0.00, nullable=False)
 
@@ -182,6 +191,8 @@ class Payslip(Base):
     payout_status = Column(String(20), default='unpaid', nullable=False)
     payout_utr = Column(String(64), nullable=True)
     payout_date = Column(Date, nullable=True)
+    payout_link_id = Column(String(64), nullable=True)
+    payout_link_url = Column(String(512), nullable=True)
     pdf_vault_path = Column(String(512), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
@@ -242,6 +253,10 @@ class Contractor(Base):
     bank_name = Column(String(100), nullable=False)
     bank_account_number = Column(String(34), nullable=False)
     bank_ifsc_code = Column(String(11), nullable=False)
+    bank_verified = Column(Boolean, default=False, nullable=False)
+    bank_verified_name = Column(String(150), nullable=True)
+    razorpayx_contact_id = Column(String(64), nullable=True)
+    razorpayx_fund_account_id = Column(String(64), nullable=True)
     status = Column(String(20), default='active', nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
@@ -281,5 +296,41 @@ class ContractorPayment(Base):
     contractor = relationship("Contractor", back_populates="payments")
     accrual_journal = relationship("JournalEntry", foreign_keys=[accrual_journal_id])
     disbursement_journal = relationship("JournalEntry", foreign_keys=[disbursement_journal_id])
+
+
+class LeaveRequest(Base):
+    __tablename__ = "leave_requests"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    employee_id = Column(UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    leave_type = Column(String(32), default='lop', nullable=False)
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    days = Column(Numeric(5, 2), nullable=False)
+    is_lop = Column(Boolean, default=True, nullable=False)
+    status = Column(String(20), default='pending', nullable=False)
+    reason = Column(Text, nullable=True)
+    approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    employee = relationship("Employee")
+
+
+class SalaryAdvance(Base):
+    __tablename__ = "salary_advances"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    employee_id = Column(UUID(as_uuid=True), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    advance_number = Column(String(64), nullable=False)
+    principal_amount = Column(Numeric(15, 2), nullable=False)
+    monthly_emi = Column(Numeric(15, 2), nullable=False)
+    remaining_balance = Column(Numeric(15, 2), nullable=False)
+    status = Column(String(20), default='active', nullable=False)
+    disbursement_journal_id = Column(UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    employee = relationship("Employee")
 
 

@@ -500,14 +500,27 @@ class TDSService:
         if not tenant:
             raise ValueError(f"Tenant {tenant_id} not found.")
 
-        # Deductions for this quarter
+        # Deductions for this quarter (exclude Sec 192 salary TDS; use Form 24Q for Sec 192)
+        fy_clean = fiscal_year.replace("FY ", "").strip()
+        if len(fy_clean) == 9 and fy_clean[4] == "-":
+            fy_short = f"{fy_clean[:4]}-{fy_clean[7:9]}"
+            fy_long = fy_clean
+        elif len(fy_clean) == 7 and fy_clean[4] == "-":
+            fy_short = fy_clean
+            fy_long = f"{fy_clean[:4]}-20{fy_clean[5:7]}"
+        else:
+            fy_short = fy_clean
+            fy_long = fy_clean
+        fy_variants = list({fy_short, fy_long, f"FY {fy_short}", f"FY {fy_long}"})
+
         stmt_d = (
             select(TDSDeduction)
             .where(
                 and_(
                     TDSDeduction.tenant_id == tenant_id,
-                    TDSDeduction.fiscal_year == fiscal_year,
-                    TDSDeduction.quarter == quarter
+                    TDSDeduction.fiscal_year.in_(fy_variants),
+                    TDSDeduction.quarter == quarter,
+                    TDSDeduction.section != "192",
                 )
             )
             .order_by(TDSDeduction.deduction_date.asc())
@@ -520,8 +533,9 @@ class TDSService:
             .where(
                 and_(
                     TDSChallan.tenant_id == tenant_id,
-                    TDSChallan.fiscal_year == fiscal_year,
-                    TDSChallan.quarter == quarter
+                    TDSChallan.fiscal_year.in_(fy_variants),
+                    TDSChallan.quarter == quarter,
+                    TDSChallan.section != "192",
                 )
             )
             .order_by(TDSChallan.payment_date.asc())
@@ -605,3 +619,205 @@ class TDSService:
                 challan_seq += 1
 
         return "\n".join(lines)
+
+    @staticmethod
+    async def generate_form24q_summary(
+        db: AsyncSession,
+        tenant_id: uuid.UUID,
+        fiscal_year: str,
+        quarter: str,
+    ) -> Dict[str, Any]:
+        """Generates Form 24Q (Salary TDS u/s 192) quarterly summary & deductee schedule."""
+        fy_clean = fiscal_year.replace("FY ", "").strip()
+        if len(fy_clean) == 9 and fy_clean[4] == "-":
+            fy_short = f"{fy_clean[:4]}-{fy_clean[7:9]}"
+            fy_long = fy_clean
+        elif len(fy_clean) == 7 and fy_clean[4] == "-":
+            fy_short = fy_clean
+            fy_long = f"{fy_clean[:4]}-20{fy_clean[5:7]}"
+        else:
+            fy_short = fy_clean
+            fy_long = fy_clean
+        fy_variants = list({fy_short, fy_long, f"FY {fy_short}", f"FY {fy_long}"})
+        deductions = (
+            await db.execute(
+                select(TDSDeduction).where(
+                    and_(
+                        TDSDeduction.tenant_id == tenant_id,
+                        TDSDeduction.fiscal_year.in_(fy_variants),
+                        TDSDeduction.quarter == quarter,
+                        TDSDeduction.section == "192",
+                    )
+                ).order_by(TDSDeduction.deduction_date.asc())
+            )
+        ).scalars().all()
+        challans = (
+            await db.execute(
+                select(TDSChallan).where(
+                    and_(
+                        TDSChallan.tenant_id == tenant_id,
+                        TDSChallan.fiscal_year.in_(fy_variants),
+                        TDSChallan.quarter == quarter,
+                        TDSChallan.section == "192",
+                    )
+                ).order_by(TDSChallan.payment_date.asc())
+            )
+        ).scalars().all()
+        return {
+            "form": "24Q",
+            "fiscal_year": fiscal_year,
+            "quarter": quarter,
+            "total_gross_salary": float(sum(d.gross_amount for d in deductions)),
+            "total_tds_deducted": float(sum(d.tds_amount for d in deductions)),
+            "total_tds_deposited": float(sum(c.total_amount for c in challans)),
+            "challans": [
+                {
+                    "id": str(c.id),
+                    "bsr_code": c.bsr_code,
+                    "challan_serial_no": c.challan_serial_no,
+                    "payment_date": c.payment_date.isoformat(),
+                    "total_amount": float(c.total_amount),
+                }
+                for c in challans
+            ],
+            "deductees": [
+                {
+                    "id": str(d.id),
+                    "employee_name": d.deductee_name,
+                    "pan": d.deductee_pan,
+                    "deduction_date": d.deduction_date.isoformat(),
+                    "gross_amount": float(d.gross_amount),
+                    "tds_amount": float(d.tds_amount),
+                    "status": d.status,
+                    "tds_challan_id": str(d.tds_challan_id) if d.tds_challan_id else None,
+                }
+                for d in deductions
+            ],
+        }
+
+    @staticmethod
+    async def remit_payroll_statutory_challan(
+        db: AsyncSession,
+        tenant_id: uuid.UUID,
+        liability_type: str,
+        fiscal_year: str,
+        quarter: str,
+        payment_date: date,
+        amount: Decimal,
+        challan_ref: str,
+        bsr_code: str = "0000000",
+        bank_account_code: str = "1010",
+        created_by_user_id: Optional[uuid.UUID] = None,
+    ) -> Dict[str, Any]:
+        """
+        Posts a balanced GL Journal Voucher clearing payroll statutory liabilities (EPF, ESIC, PT, TDS_192)
+        against Bank 1010, and records ITNS 281 challan linkage for TDS_192.
+        """
+        from app.models.ledger import JournalEntry, JournalLine
+        from app.services.ledger_service import LedgerService
+
+        amt = TDSService.bankers_round(Decimal(str(amount or 0)), 2)
+        if amt <= Decimal("0.00"):
+            raise ValueError("Remittance amount must be greater than zero.")
+
+        ltype = liability_type.strip().upper()
+        if ltype == "TDS_192":
+            challan = await TDSService.record_challan_itns281(
+                db=db,
+                tenant_id=tenant_id,
+                fiscal_year=fiscal_year,
+                quarter=quarter,
+                section="192",
+                bsr_code=bsr_code,
+                challan_serial_no=challan_ref,
+                payment_date=payment_date,
+                tds_amount=amt,
+                auto_post_jv=False,
+            )
+            liab_acc = await LedgerService.ensure_account(
+                db, tenant_id, "2076", "TDS Payable u/s 192 (Salaries)", "liability", "tax_liability", "credit"
+            )
+            target_accs = [(liab_acc, amt)]
+        elif ltype == "PT":
+            challan = None
+            liab_acc = await LedgerService.ensure_account(
+                db, tenant_id, "2075", "Professional Tax Payable", "liability", "tax_liability", "credit"
+            )
+            target_accs = [(liab_acc, amt)]
+        elif ltype == "EPF":
+            challan = None
+            liab_ee = await LedgerService.ensure_account(
+                db, tenant_id, "2071", "Employee Provident Fund (EPF) Payable", "liability", "tax_liability", "credit"
+            )
+            liab_er = await LedgerService.ensure_account(
+                db, tenant_id, "2072", "Employer Provident Fund (EPF) Payable", "liability", "tax_liability", "credit"
+            )
+            half = TDSService.bankers_round(amt / Decimal("2"), 2)
+            target_accs = [(liab_ee, half), (liab_er, amt - half)]
+        elif ltype == "ESIC":
+            challan = None
+            liab_ee = await LedgerService.ensure_account(
+                db, tenant_id, "2073", "Employee State Insurance (ESIC) Payable", "liability", "tax_liability", "credit"
+            )
+            liab_er = await LedgerService.ensure_account(
+                db, tenant_id, "2074", "Employer State Insurance (ESIC) Payable", "liability", "tax_liability", "credit"
+            )
+            ee_part = TDSService.bankers_round(amt * Decimal("0.0075") / Decimal("0.04"), 2)
+            target_accs = [(liab_ee, ee_part), (liab_er, amt - ee_part)]
+        else:
+            raise ValueError(f"Unsupported statutory liability_type '{liability_type}'. Use TDS_192, EPF, ESIC, or PT.")
+
+        bank_acc = await LedgerService.ensure_account(
+            db, tenant_id, bank_account_code, "Bank Current Account", "asset", "bank", "debit"
+        )
+        challan_uuid = uuid.UUID(str(challan["challan_id"])) if isinstance(challan, dict) and challan.get("challan_id") else getattr(challan, "id", None)
+        entry = JournalEntry(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            entry_number=f"JV-STAT-{ltype}-{challan_ref[:16]}",
+            entry_date=payment_date,
+            reference_type="statutory_challan",
+            reference_id=challan_uuid,
+            narration=f"Statutory Remittance {ltype} ({fiscal_year} {quarter}) Challan #{challan_ref}",
+            status="posted",
+            is_posted=True,
+            created_by=created_by_user_id,
+        )
+        db.add(entry)
+        await db.flush()
+
+        lines: List[JournalLine] = []
+        for acc, acc_amt in target_accs:
+            if acc_amt > Decimal("0.00"):
+                lines.append(
+                    JournalLine(
+                        id=uuid.uuid4(),
+                        journal_entry_id=entry.id,
+                        tenant_id=tenant_id,
+                        account_id=acc.id,
+                        debit_amount=acc_amt,
+                        credit_amount=Decimal("0.00"),
+                        description=f"Clear {acc.name} via Challan {challan_ref}",
+                    )
+                )
+        lines.append(
+            JournalLine(
+                id=uuid.uuid4(),
+                journal_entry_id=entry.id,
+                tenant_id=tenant_id,
+                account_id=bank_acc.id,
+                debit_amount=Decimal("0.00"),
+                credit_amount=amt,
+                description=f"Bank Payment for {ltype} Challan {challan_ref}",
+            )
+        )
+        db.add_all(lines)
+        await db.flush()
+        return {
+            "status": "remitted",
+            "liability_type": ltype,
+            "amount": float(amt),
+            "challan_ref": challan_ref,
+            "journal_entry_id": str(entry.id),
+            "tds_challan_id": str(challan_uuid) if challan_uuid else None,
+        }

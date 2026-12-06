@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
 import { showToast } from '@/lib/toast';
@@ -29,7 +29,10 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
   const [designation, setDesignation] = useState('Software Engineer');
   const [department, setDepartment] = useState('Engineering');
   const [doj, setDoj] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dob, setDob] = useState('1995-01-01');
   const [pan, setPan] = useState('');
+  const [uanNumber, setUanNumber] = useState('');
+  const [esicNumber, setEsicNumber] = useState('');
   const [taxRegime, setTaxRegime] = useState<'new_115bac' | 'old_regime'>('new_115bac');
   const [ptState, setPtState] = useState('Karnataka');
   const [isPfCapped, setIsPfCapped] = useState(true);
@@ -44,7 +47,49 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
   const [bankName, setBankName] = useState('');
   const [bankAcc, setBankAcc] = useState('');
   const [bankIfsc, setBankIfsc] = useState('');
+  const [createdEmployeeId, setCreatedEmployeeId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const resetForm = () => {
+    setEmpCode(`EMP-${crypto.randomUUID().slice(0, 6).toUpperCase()}`);
+    setFirstName('');
+    setLastName('');
+    setEmail('');
+    setDesignation('Software Engineer');
+    setDepartment('Engineering');
+    setDoj(new Date().toISOString().slice(0, 10));
+    setDob('1995-01-01');
+    setPan('');
+    setUanNumber('');
+    setEsicNumber('');
+    setTaxRegime('new_115bac');
+    setPtState('Karnataka');
+    setIsPfCapped(true);
+    setPfOptOut(false);
+    setIsEsiEligible(false);
+    setAnnualCtc('900000');
+    setMonthlyBasic('37500');
+    setMonthlyHra('15000');
+    setMonthlySpecial('22500');
+    setBankName('');
+    setBankAcc('');
+    setBankIfsc('');
+    setCreatedEmployeeId(null);
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -67,30 +112,37 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const created = await fetchApi('/api/v1/payroll/employees', {
-        method: 'POST',
-        body: JSON.stringify({
-          employee_code: empCode.trim(),
-          first_name: firstName.trim(),
-          last_name: lastName.trim(),
-          email: email.trim(),
-          date_of_birth: '1995-01-01',
-          date_of_joining: doj,
-          designation: designation.trim(),
-          department: department.trim() || undefined,
-          pan_number: pan.trim().toUpperCase(),
-          bank_name: bankName.trim(),
-          bank_account_number: bankAcc.trim(),
-          bank_ifsc_code: bankIfsc.trim().toUpperCase(),
-          tax_regime: taxRegime,
-          pt_state: ptState,
-          pf_opt_out: pfOptOut,
-          is_pf_capped: isPfCapped,
-          is_esi_eligible: isEsiEligible,
-        }),
-      });
+      let employeeId = createdEmployeeId;
+      if (!employeeId) {
+        const created = await fetchApi('/api/v1/payroll/employees', {
+          method: 'POST',
+          body: JSON.stringify({
+            employee_code: empCode.trim(),
+            first_name: firstName.trim(),
+            last_name: lastName.trim(),
+            email: email.trim(),
+            date_of_birth: dob,
+            date_of_joining: doj,
+            designation: designation.trim(),
+            department: department.trim() || undefined,
+            pan_number: pan.trim().toUpperCase(),
+            uan_number: uanNumber.trim() || undefined,
+            esic_number: esicNumber.trim() || undefined,
+            bank_name: bankName.trim(),
+            bank_account_number: bankAcc.trim(),
+            bank_ifsc_code: bankIfsc.trim().toUpperCase(),
+            tax_regime: taxRegime,
+            pt_state: ptState,
+            pf_opt_out: pfOptOut,
+            is_pf_capped: isPfCapped,
+            is_esi_eligible: isEsiEligible,
+          }),
+        });
+        employeeId = created.id;
+        setCreatedEmployeeId(employeeId);
+      }
 
-      await fetchApi(`/api/v1/payroll/employees/${created.id}/salary-structure`, {
+      await fetchApi(`/api/v1/payroll/employees/${employeeId}/salary-structure`, {
         method: 'POST',
         body: JSON.stringify({
           effective_from: doj,
@@ -102,18 +154,19 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
       });
 
       showToast('Employee & salary structure saved', 'success');
+      resetForm();
       onClose();
       await onSuccess();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Failed to add employee', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to save employee', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-6 space-y-5">
+    <div onClick={handleClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-6 space-y-5">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-lg font-semibold text-white">Add Employee</h3>
@@ -121,7 +174,7 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
           </div>
           <button
             aria-label="Close modal"
-            onClick={onClose}
+            onClick={handleClose}
             className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-900"
           >
             <X className="h-4 w-4" />
@@ -188,17 +241,29 @@ export function AddEmployeeModal({ isOpen, onClose, onSuccess }: Props) {
                   ))}
                 </select>
               </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">Date of Birth</label>
+                <input required type="date" aria-label="Date of Birth" value={dob} onChange={(e) => setDob(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">UAN (12 digits, optional)</label>
+                <input maxLength={12} placeholder="EPFO UAN" value={uanNumber} onChange={(e) => setUanNumber(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">ESIC Number (optional)</label>
+                <input maxLength={17} placeholder="ESIC IP Number" value={esicNumber} onChange={(e) => setEsicNumber(e.target.value)} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 text-sm text-white" />
+              </div>
             </div>
             <div className="flex flex-wrap gap-4 text-xs text-slate-300 pt-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
+              <label className="min-h-11 inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={isPfCapped} onChange={(e) => setIsPfCapped(e.target.checked)} className="rounded border-slate-700" />
                 Cap EPF at ₹15,000 wage ceiling
               </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
+              <label className="min-h-11 inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={isEsiEligible} onChange={(e) => setIsEsiEligible(e.target.checked)} className="rounded border-slate-700" />
                 ESIC Eligible (Gross ≤ ₹21,000/mo)
               </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
+              <label className="min-h-11 inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={pfOptOut} onChange={(e) => setPfOptOut(e.target.checked)} className="rounded border-slate-700" />
                 PF Opt-Out
               </label>

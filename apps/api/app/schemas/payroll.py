@@ -74,7 +74,11 @@ class EmployeeUpdate(BaseModel):
     department: Optional[str] = None
     designation: Optional[str] = None
     status: Optional[str] = None
+    date_of_birth: Optional[date] = None
     date_of_exit: Optional[date] = None
+    aadhaar_ref_id: Optional[str] = None
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_ifsc_code: Optional[str] = None
     bank_name: Optional[str] = None
@@ -88,7 +92,12 @@ class EmployeeUpdate(BaseModel):
 class EmployeeResponse(EmployeeBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
+    email: str
     full_name: str
+    bank_verified: bool = False
+    bank_verified_name: Optional[str] = None
+    razorpayx_contact_id: Optional[str] = None
+    razorpayx_fund_account_id: Optional[str] = None
     salary_structures: List[SalaryStructureResponse] = []
     created_at: datetime
     updated_at: datetime
@@ -122,6 +131,10 @@ class PayslipResponse(BaseModel):
     other_deductions: Decimal
     reimbursement_amount: Decimal = Decimal("0.00")
     is_final_settlement: bool = False
+    gratuity_amount: Decimal = Decimal("0.00")
+    leave_encashment_amount: Decimal = Decimal("0.00")
+    advance_emi_deducted: Decimal = Decimal("0.00")
+    notice_recovery_amount: Decimal = Decimal("0.00")
     total_deductions: Decimal
     net_salary: Decimal
 
@@ -133,6 +146,8 @@ class PayslipResponse(BaseModel):
     payout_status: str
     payout_utr: Optional[str] = None
     payout_date: Optional[date] = None
+    payout_link_id: Optional[str] = None
+    payout_link_url: Optional[str] = None
     pdf_vault_path: Optional[str] = None
     created_at: datetime
 
@@ -149,12 +164,14 @@ class PayrollRunCreate(BaseModel):
     month: int = Field(..., ge=1, le=12)
     year: int = Field(..., ge=2020)
     fiscal_year: Optional[str] = None
+    run_type: str = Field("regular", pattern="^(regular|off_cycle|fnf|bonus)$")
 
 
 class PayrollRunResponse(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID
     run_number: str
+    run_type: str = "regular"
     month: int
     year: int
     fiscal_year: str
@@ -215,11 +232,19 @@ class EmployeeOnboardingCompleteRequest(BaseModel):
     bank_ifsc_code: str = Field(..., min_length=11, max_length=11)
     tax_regime: str = "new_115bac"
     pt_state: str = "Karnataka"
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
+    aadhaar_ref_id: Optional[str] = None
     password: Optional[str] = Field(None, min_length=8)
 
 
 class ESSProfileUpdateRequest(BaseModel):
     phone: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    uan_number: Optional[str] = None
+    esic_number: Optional[str] = None
+    aadhaar_ref_id: Optional[str] = None
+    pt_state: Optional[str] = None
     bank_name: Optional[str] = None
     bank_account_number: Optional[str] = None
     bank_ifsc_code: Optional[str] = None
@@ -274,6 +299,10 @@ class EmployeeTaxDeclarationResponse(EmployeeTaxDeclarationBase):
 
 
 class Form16Response(BaseModel):
+    traces_schema_version: str = "TRACES-FORM16-2025.1"
+    certificate_number: Optional[str] = None
+    period_from: Optional[str] = None
+    period_to: Optional[str] = None
     employee_id: uuid.UUID
     employee_name: str
     employee_code: str
@@ -287,17 +316,23 @@ class Form16Response(BaseModel):
     assessment_year: str
     tax_regime: str
     gross_salary: Decimal
+    hra_exemption_10_13a: Decimal = Decimal("0.00")
     standard_deduction: Decimal
     professional_tax: Decimal
     net_salary_under_sec_16: Decimal
+    sec_80c_deduction: Decimal = Decimal("0.00")
+    sec_80d_deduction: Decimal = Decimal("0.00")
+    sec_24b_deduction: Decimal = Decimal("0.00")
     deductions_chapter_vi_a: Decimal
     total_taxable_income: Decimal
     tax_on_total_income: Decimal
     rebate_87a: Decimal
+    surcharge: Decimal = Decimal("0.00")
     health_and_education_cess: Decimal
     total_tax_payable: Decimal
     total_tax_deducted: Decimal
     quarterly_tds_summary: List[dict] = []
+    oltas_challans: List[dict] = []
 
 
 class ContractorBase(BaseModel):
@@ -340,6 +375,11 @@ class ContractorUpdate(BaseModel):
 class ContractorResponse(ContractorBase):
     id: uuid.UUID
     tenant_id: uuid.UUID
+    email: str
+    bank_verified: bool = False
+    bank_verified_name: Optional[str] = None
+    razorpayx_contact_id: Optional[str] = None
+    razorpayx_fund_account_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -436,6 +476,71 @@ class ContractorPaymentStrikeOffResponse(BaseModel):
     cancellation_reason: Optional[str] = None
     reversal_accrual_entry: Optional[str] = None
     reversal_disbursement_entry: Optional[str] = None
+
+
+class LeaveRequestCreate(BaseModel):
+    employee_id: Optional[uuid.UUID] = None
+    leave_type: str = Field("lop", pattern="^(lop|casual|sick|earned)$")
+    start_date: date
+    end_date: date
+    days: Decimal = Field(..., gt=0, le=31)
+    is_lop: bool = True
+    reason: Optional[str] = None
+
+
+class LeaveRequestResponse(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    employee_id: uuid.UUID
+    leave_type: str
+    start_date: date
+    end_date: date
+    days: Decimal
+    is_lop: bool
+    status: str
+    reason: Optional[str] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SalaryAdvanceCreate(BaseModel):
+    employee_id: uuid.UUID
+    principal_amount: Decimal = Field(..., gt=0)
+    monthly_emi: Decimal = Field(..., gt=0)
+    bank_account_code: str = "1010"
+
+
+class SalaryAdvanceResponse(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    employee_id: uuid.UUID
+    advance_number: str
+    principal_amount: Decimal
+    monthly_emi: Decimal
+    remaining_balance: Decimal
+    status: str
+    disbursement_journal_id: Optional[uuid.UUID] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class FnFPreviewRequest(BaseModel):
+    exit_date: date
+    unavailed_leave_days: Decimal = Field(Decimal("0.00"), ge=0)
+    notice_recovery_days: Decimal = Field(Decimal("0.00"), ge=0)
+
+
+class FnFPreviewResponse(BaseModel):
+    employee_id: uuid.UUID
+    completed_years_service: int
+    gratuity_amount: Decimal
+    gratuity_tax_exempt: Decimal
+    leave_encashment_amount: Decimal
+    notice_recovery_amount: Decimal
+    outstanding_advance_balance: Decimal
+    net_fnf_settlement_adjustment: Decimal
 
 
 
